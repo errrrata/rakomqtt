@@ -120,7 +120,35 @@ class RakoStatusMessage:
                 f'Unsupported UDP message type: {chr(byte_list[0])}'
             )
 
+        # Validate minimum message length
+        if len(byte_list) < 7:  # Minimum: S + length + 2-byte room + channel + command + checksum
+            raise RakoDeserialisationException(
+                f'Status message too short: {len(byte_list)} bytes'
+            )
+
         data_length = byte_list[1] - 5
+        expected_total_length = byte_list[1] + 2  # length byte + 1 byte for 'S' + checksum
+        
+        # Validate message length matches expected
+        if len(byte_list) != expected_total_length:
+            raise RakoDeserialisationException(
+                f'Message length mismatch: expected {expected_total_length}, got {len(byte_list)}'
+            )
+
+        # Extract checksum (last byte) and validate
+        message_checksum = byte_list[-1]
+        message_without_checksum = byte_list[:-1]
+        calculated_checksum = RakoBridge.calculate_checksum(message_without_checksum)
+        
+        if message_checksum != calculated_checksum:
+            _LOGGER.warning(
+                f'Checksum validation failed: message=0x{message_checksum:02x}, '
+                f'calculated=0x{calculated_checksum:02x}, data={byte_list}'
+            )
+            raise RakoDeserialisationException(
+                f'Invalid checksum: expected 0x{calculated_checksum:02x}, got 0x{message_checksum:02x}'
+            )
+
         room_id = byte_list[3]
         channel_id = byte_list[4]
         command_byte = byte_list[5]

@@ -170,6 +170,14 @@ class ConfigManager:
                     )
                 except json.JSONDecodeError:
                     _LOGGER.warning("Failed to parse CONF_rakoData JSON, using defaults")
+            else:
+                # Fallback to simple environment variables
+                rako_data = RakoConfig(
+                    bridge_host=os.getenv('RAKO_BRIDGE_HOST', ''),
+                    discover_timeout=int(os.getenv('RAKO_DISCOVER_TIMEOUT', '30')),
+                    status_update_interval=int(os.getenv('RAKO_STATUS_INTERVAL', '60')),
+                    reconnect_interval=int(os.getenv('RAKO_RECONNECT_INTERVAL', '300'))
+                )
             
             self._config = BridgeConfig(
                 debug=os.getenv('CONF_debug', 'false').lower() in ('true', '1', 'yes'),
