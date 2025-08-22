@@ -1,8 +1,9 @@
-ARG BUILD_FROM
-FROM $BUILD_FROM
+FROM ghcr.io/home-assistant/amd64-base-python:3.12-alpine3.19
+#FROM ghcr.io/home-assistant/amd64-base:3.19
 
 WORKDIR /usr/src/app
 
+# Install system dependencies
 RUN \
     apk add --no-cache \
     python3 \
@@ -12,7 +13,7 @@ RUN \
     linux-headers \
     curl
 
-COPY requirements.txt /usr/src/app/
+COPY requirements.txt .
 COPY run.sh /usr/src/app/
 COPY rako_mqtt_bridge /usr/src/app/rako_mqtt_bridge/
 
@@ -21,10 +22,10 @@ RUN \
     . /usr/src/app/bin/activate && \
     pip install --no-cache-dir -r /usr/src/app/requirements.txt
 
-#RUN pip3 install --no-cache-dir -r requirements.txt
+RUN mkdir -p /data
 
+# Set healthcheck
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:9761 || exit 1
 
-# Copy data for add-on
-RUN chmod a+x /usr/src/app/run.sh
-
-CMD [ "/usr/src/app/run.sh" ]
+ENTRYPOINT ["/usr/src/app/run.sh"]

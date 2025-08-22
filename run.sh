@@ -1,4 +1,6 @@
-#!/usr/bin/with-contenv bashio
+#!/usr/bin/env bashio
+##!/bin/bash
+##!/usr/bin/with-contenv bashio
 set -e
 
 _RAKO_BRIDGE_HOST="$(bashio::config 'rako_bridge_host')"
@@ -60,13 +62,8 @@ MAX_RETRIES=3
 RETRY_COUNT=0
 RETRY_DELAY=5
 
-while [ 1 ]; do
-    echo "Hello world!"
-    ls -alh /usr/src/app/
-    sleep 60
-done
-
-cd /usr/src/app/rako_mqtt_bridge
+cd /usr/src/app
+ln -s rako_mqtt_bridge rakomqtt
 while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
     log "Starting RakoMQTT bridge (attempt $((RETRY_COUNT + 1))/$MAX_RETRIES)..."
 
@@ -86,6 +83,12 @@ while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
     # Wait for the process
     wait $PID
     EXIT_CODE=$?
+
+    while [ 1 ]; do
+        echo "Hello world!"
+        ls -alh /usr/src/app/
+        sleep 60
+    done
 
     # Check if exit was clean (0) or due to SIGTERM (143)
     if [ $EXIT_CODE -eq 0 ] || [ $EXIT_CODE -eq 143 ]; then

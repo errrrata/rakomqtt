@@ -17,6 +17,7 @@ class RakoCommandType(Enum):
     As documented in the Rako RS232 Command Summary:
     0x00-0x0F: Basic commands
     0x2D-0x34: Extended commands
+    0xFF: Status update (special command)
     """
     OFF = 0x00
     FADE_UP = 0x01
@@ -37,6 +38,9 @@ class RakoCommandType(Enum):
     FADE = 0x32        # Fade control
     BUTTON_PRESS = 0x33  # Button press event
     SET_LEVEL = 0x34   # Set specific level
+    
+    # Special commands
+    STATUS_UPDATE = 0xFF  # Status update message
 
     @classmethod
     def from_byte(cls, byte_value: int) -> 'RakoCommandType':
@@ -44,8 +48,12 @@ class RakoCommandType(Enum):
         try:
             return cls(byte_value)
         except ValueError:
-            _LOGGER.warning(f"Unknown command type: 0x{byte_value:02x}, treating as BUTTON_PRESS")
-            return cls.BUTTON_PRESS
+            if byte_value == 0xFF:
+                _LOGGER.debug(f"Command type 0xFF recognized as STATUS_UPDATE")
+                return cls.STATUS_UPDATE
+            else:
+                _LOGGER.warning(f"Unknown command type: 0x{byte_value:02x}, treating as BUTTON_PRESS")
+                return cls.BUTTON_PRESS
 
 HOLIDAY_MODE_FLAGS: Final[Dict[str, int]] = {
     'STOP_PLAYBACK': 0x00,
@@ -101,6 +109,12 @@ class RakoStatusMessage:
 
     @classmethod
     def from_byte_list(cls, byte_list: List[int]) -> 'RakoStatusMessage':
+        # Check if this is a discovery message (starts with 'D')
+        if len(byte_list) == 1 and byte_list[0] == 68:  # ASCII 'D'
+            _LOGGER.debug("Received discovery message, ignoring")
+            raise RakoDeserialisationException('Discovery message')
+            
+        # Check if this is a status message (starts with 'S')
         if chr(byte_list[0]) != 'S':
             raise RakoDeserialisationException(
                 f'Unsupported UDP message type: {chr(byte_list[0])}'
@@ -112,7 +126,7 @@ class RakoStatusMessage:
         command_byte = byte_list[5]
         data = byte_list[6:6 + data_length] if data_length > 0 else []
 
-        _LOGGER.debug(f"Command byte: 0x{command_byte:02x}")
+        _LOGGER.debug(f"Command byte: 0x{command_byte:02x}, Room: {room_id}, Channel: {channel_id}, Data: {data}")
 
         # Handle button press command (0x33)
         if command_byte == 0x33:
@@ -126,11 +140,8 @@ class RakoStatusMessage:
                 brightness=cls._scene_brightness(scene)
             )
 
-        try:
-            command = RakoCommandType(command_byte)
-        except ValueError as e:
-            _LOGGER.error(f"Failed to create RakoCommandType from value 0x{command_byte:02x}")
-            raise RakoDeserialisationException(str(e))
+        # Use the from_byte method which already handles special cases like 0xFF
+        command = RakoCommandType.from_byte(command_byte)
 
         _LOGGER.debug(f"Processing status message - Room: {room_id}, Channel: {channel_id}, Command: {command}, Data: {data}")
 
@@ -153,6 +164,14 @@ class RakoStatusMessage:
                     scene=scene,
                     brightness=cls._scene_brightness(scene),
                 )
+            case RakoCommandType.OFF:
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    brightness=0,
+                    scene=0
+                )
             case RakoCommandType.FADE_UP:
                 return cls(
                     room_id=room_id,
@@ -172,6 +191,17 @@ class RakoStatusMessage:
                     room_id=room_id,
                     channel_id=channel_id,
                     command=command,
+                )
+            case RakoCommandType.STATUS_UPDATE:
+                # For STATUS_UPDATE (0xFF), extract brightness from data if available
+                # The data format for 0xFF messages is typically a single byte representing the brightness level
+                brightness = data[0] if data else 0
+                _LOGGER.debug(f"STATUS_UPDATE received - Room: {room_id}, Channel: {channel_id}, Brightness: {brightness}, Data: {data}")
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    brightness=brightness,
                 )
 
         raise RakoDeserialisationException(f"Unhandled command type: {command}")
@@ -632,14 +662,19 @@ class RakoBridge:
 
         try:
             rako_status_message = RakoStatusMessage.from_byte_list(byte_list)
+            
+            # Successfully created a status message, now create topic and payload
+            topic = cls.create_topic(rako_status_message)
+            payload = cls.create_payload(rako_status_message)
+            
+            return topic, payload
+            
         except (RakoDeserialisationException, ValueError, IndexError) as ex:
             _LOGGER.debug(f'unhandled bytestring: {ex}')
             return None
-
-        topic = cls.create_topic(rako_status_message)
-        payload = cls.create_payload(rako_status_message)
-
-        return topic, payload
+        except Exception as e:
+            _LOGGER.error(f'Unexpected error processing UDP message: {e}', exc_info=True)
+            return None
 
     @staticmethod
     def create_topic(rako_status_message: RakoStatusMessage) -> str:
@@ -663,7 +698,12 @@ class RakoBridge:
                     "state": state,
                     "brightness": brightness
                 }
-            case RakoCommandType.BUTTON_PRESS:  # Add this case
+            case RakoCommandType.OFF:
+                return {
+                    "state": "OFF",
+                    "brightness": 0
+                }
+            case RakoCommandType.BUTTON_PRESS:
                 return {
                     "state": 'ON' if rako_status_message.scene > 0 else 'OFF',
                     "brightness": rako_status_message.brightness or 0,
@@ -689,6 +729,12 @@ class RakoBridge:
             case RakoCommandType.STOP:
                 return {
                     "action": "stopped"
+                }
+            case RakoCommandType.STATUS_UPDATE:
+                return {
+                    "state": 'ON' if rako_status_message.brightness else 'OFF',
+                    "brightness": rako_status_message.brightness,
+                    "update_type": "status"
                 }
             case _:
                 _LOGGER.warning(f"Unsupported command type for payload: {rako_status_message.command}")
