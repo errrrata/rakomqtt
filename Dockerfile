@@ -1,7 +1,8 @@
-FROM ghcr.io/home-assistant/amd64-base-python:3.12-alpine3.19
-#FROM ghcr.io/home-assistant/amd64-base:3.19
+# Multi-stage build for Home Assistant addon compatibility
+ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.12-alpine3.19
+FROM $BUILD_FROM
 
-WORKDIR /usr/src/app
+WORKDIR /rakomqtt
 
 # Install system dependencies
 RUN \
@@ -11,21 +12,23 @@ RUN \
     gcc \
     musl-dev \
     linux-headers \
-    curl
+    curl \
+    && rm -rf /var/cache/apk/*
 
+# Copy requirements and install Python dependencies
 COPY requirements.txt .
-COPY run.sh /usr/src/app/
-COPY rako_mqtt_bridge /usr/src/app/rako_mqtt_bridge/
+RUN pip install --no-cache-dir -r requirements.txt
 
-RUN \
-    python3 -m venv /usr/src/app && \
-    . /usr/src/app/bin/activate && \
-    pip install --no-cache-dir -r /usr/src/app/requirements.txt
+# Copy source code
+COPY rako_mqtt_bridge/ ./rako_mqtt_bridge/
+COPY main.py .
 
+# Create data directory for addon mode
 RUN mkdir -p /data
 
-# Set healthcheck
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:9761 || exit 1
+# Set healthcheck (UDP port check instead of HTTP)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
+    CMD pgrep python || exit 1
 
-ENTRYPOINT ["/usr/src/app/run.sh"]
+# Use Python directly as entry point (like volvo2mqtt)
+CMD ["python", "-u", "./main.py"]

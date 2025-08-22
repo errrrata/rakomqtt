@@ -14,15 +14,17 @@ from rakomqtt.discovery import RakoDiscovery
 _LOGGER = logging.getLogger(__name__)
 
 class AsyncioMQTTClient:
-    def __init__(self, host: str, user: str, password: str):
+    def __init__(self, host: str, port: int = 1883, user: Optional[str] = None, password: Optional[str] = None):
         self.client = mqtt.Client(protocol=mqtt.MQTTv5)
-        self.client.username_pw_set(user, password)
+        if user and password:
+            self.client.username_pw_set(user, password)
         self.client.enable_logger()
         self.client.on_connect = self._on_connect
         self.client.on_message = self._on_message
         self.client.on_subscribe = self._on_subscribe
         self.client.on_publish = self._on_publish
         self.host = host
+        self.port = port
         self.connected = asyncio.Event()
         self._message_queue: asyncio.Queue[mqtt.MQTTMessage] = asyncio.Queue()
         self.is_connected = False
@@ -78,7 +80,7 @@ class AsyncioMQTTClient:
             retain=True
         )
         
-        self.client.connect(self.host, 1883, 60)
+        self.client.connect(self.host, self.port, 60)
         self.client.loop_start()
 
     async def disconnect(self) -> None:
@@ -138,8 +140,9 @@ class RakoMQTTBridge:
         self,
         rako_bridge_host: str,
         mqtt_host: str,
-        mqtt_user: str,
-        mqtt_password: str,
+        mqtt_port: int = 1883,
+        mqtt_user: Optional[str] = None,
+        mqtt_password: Optional[str] = None,
         default_fade_rate: str = "medium"
     ):
         if not rako_bridge_host:
@@ -150,7 +153,7 @@ class RakoMQTTBridge:
             host=rako_bridge_host,
             default_fade_rate=default_fade_rate
         )
-        self.mqtt_client = AsyncioMQTTClient(mqtt_host, mqtt_user, mqtt_password)
+        self.mqtt_client = AsyncioMQTTClient(mqtt_host, mqtt_port, mqtt_user, mqtt_password)
         self.udp_queue: asyncio.Queue[Tuple[str, Dict[str, Any]]] = asyncio.Queue()
 
     async def monitor_scene_cache(self) -> None:

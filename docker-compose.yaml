@@ -9,22 +9,19 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      - MQTT_HOST=${MQTT_HOST:-localhost}
-      - MQTT_USER=${MQTT_USER}
-      - MQTT_PASSWORD=${MQTT_PASSWORD}
-      - RAKO_BRIDGE_HOST=${RAKO_BRIDGE_HOST:-""}
-      - DEFAULT_FADE_RATE=${DEFAULT_FADE_RATE:-medium}
+      # Following volvo2mqtt pattern with CONF_ prefix
+      - CONF_debug=${DEBUG:-false}
+      - CONF_defaultFadeRate=${DEFAULT_FADE_RATE:-medium}
+      - CONF_mqtt=@json {"broker":"${MQTT_HOST:-localhost}","port":${MQTT_PORT:-1883},"username":"${MQTT_USER}","password":"${MQTT_PASSWORD}"}
+      - CONF_rakoData=@json {"bridge_host":"${RAKO_BRIDGE_HOST:-}","discover_timeout":30,"status_update_interval":60,"reconnect_interval":300}
       - TZ=${TZ:-UTC}
-    command:
-      - "./start.sh"
-      - "--debug"
     network_mode: "host"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9761"]
+      test: ["CMD", "pgrep", "python"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 5s
+      start_period: 10s
     logging:
       driver: "json-file"
       options:
