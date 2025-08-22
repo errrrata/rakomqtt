@@ -5,6 +5,8 @@ from .telnet_interface import RakoTelnetInterface
 from dataclasses import dataclass
 import socket
 from functools import lru_cache
+import asyncio
+import aiohttp
 
 from rako_mqtt_bridge.model import mqtt_payload_schema
 
@@ -450,52 +452,97 @@ class RakoBridge:
                 self._telnet = None
 
     async def get_level_cache(self) -> List[LevelCacheEntry]:
-        """Get current level cache from bridge."""
+        """Get current level cache from bridge using UDP command.
+        
+        Sends UDP query command 0x51 with 0x21 (REQ_SCENECACHE + REQ_LEVEL)
+        as documented in the official protocol specification.
+        """
+        if not self.host:
+            return []
+            
         try:
-            async with aiohttp.ClientSession() as session:
-                url = f"http://{self.host}/levels.htm"
-                async with session.get(url) as response:
-                    content = await response.text()
-                    return self._parse_level_cache(content)
+            # Create UDP query command: 0x51 (Q for query) + 0x21 (REQ_LEVEL + REQ_SCENECACHE)
+            command = [0x51, 0x21]
+            
+            # Send UDP request
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.settimeout(DEFAULT_TIMEOUT)
+            
+            try:
+                _LOGGER.debug(f"Sending level cache UDP query: {[hex(b) for b in command]}")
+                sock.sendto(bytes(command), (self.host, self.port))
+                
+                # Receive response (can be large, up to 32 records * 21 bytes each)
+                response_data, addr = sock.recvfrom(2048)
+                response_bytes = list(response_data)
+                
+                _LOGGER.debug(f"Received level cache response: {len(response_bytes)} bytes")
+                _LOGGER.debug(f"Response bytes: {[hex(b) for b in response_bytes[:20]]}...")  # Log first 20 bytes
+                
+                return self._parse_level_cache_udp(response_bytes)
+                
+            finally:
+                sock.close()
+                
+        except socket.timeout:
+            _LOGGER.debug("Level cache UDP request timed out")
+            return []
         except Exception as e:
-            _LOGGER.error(f"Failed to get level cache: {e}")
+            _LOGGER.error(f"Failed to get level cache via UDP: {e}")
             return []
 
-    def _parse_level_cache(self, cache_content: str) -> List[LevelCacheEntry]:
-        """Parse level cache response.
+    def _parse_level_cache_udp(self, response_bytes: List[int]) -> List[LevelCacheEntry]:
+        """Parse UDP level cache response according to protocol documentation.
 
-        Format per documentation:
+        Format per documentation (Page 10):
         Byte 0: 0x58 ('X' for data record)
         Byte 1: Record type (0x04 for level cache)
-        Byte 2: Flags (bit 7: Active, bit 6: Deleted)
-        Bytes 2-3: Room ID (10 bits)
+        Byte 2: Flags (bit 7: Active, bit 6: Deleted) + Room ID bits 9:8 (bits 1:0) 
+        Byte 3: Room ID bits 7:0
         Byte 4: Channel
         Bytes 5-20: Level values for scenes 1-16
         """
         entries = []
+        
+        if not response_bytes:
+            _LOGGER.debug("Empty level cache response")
+            return entries
+            
         try:
-            # Remove any whitespace and process in chunks
-            data = bytes.fromhex(cache_content.replace(' ', ''))
-
             pos = 0
-            while pos < len(data):
-                if data[pos] != 0x58:  # 'X'
+            while pos < len(response_bytes):
+                # Check for 'X' data record marker
+                if response_bytes[pos] != 0x58:  # 'X'
                     pos += 1
                     continue
 
-                if data[pos + 1] != 0x04:  # Level cache record type
+                # Need at least 21 bytes for a complete record
+                if pos + 20 >= len(response_bytes):
+                    _LOGGER.debug(f"Insufficient bytes for level cache record at position {pos}")
+                    break
+
+                # Check for level cache record type
+                if response_bytes[pos + 1] != 0x04:  # Level cache record type
                     pos += 1
                     continue
 
-                flags = data[pos + 2]
-                active = bool(flags & 0x80)
-                deleted = bool(flags & 0x40)
+                # Parse flags and room ID according to documentation
+                flags_and_room_high = response_bytes[pos + 2]
+                active = bool(flags_and_room_high & 0x80)  # Bit 7
+                deleted = bool(flags_and_room_high & 0x40)  # Bit 6
+                # Bits 1:0 are room ID bits 9:8
+                room_id_high = flags_and_room_high & 0x03
+                
+                room_id_low = response_bytes[pos + 3]
+                room_id = (room_id_high << 8) | room_id_low
+                
+                channel_id = response_bytes[pos + 4]
 
-                room_id = ((data[pos + 2] & 0x03) << 8) | data[pos + 3]
-                channel_id = data[pos + 4]
+                # Get 16 level values for scenes 1-16
+                levels = response_bytes[pos + 5:pos + 21]
 
-                # Get 16 level values
-                levels = list(data[pos + 5:pos + 21])
+                _LOGGER.debug(f"Parsed level cache entry: Room {room_id}, Channel {channel_id}, "
+                            f"Active: {active}, Deleted: {deleted}, Levels: {levels[:4]}...")
 
                 entries.append(LevelCacheEntry(
                     room_id=room_id,
@@ -508,8 +555,9 @@ class RakoBridge:
                 pos += 21  # Move to next record
 
         except Exception as e:
-            _LOGGER.error(f"Error parsing level cache: {e}")
+            _LOGGER.error(f"Error parsing UDP level cache response: {e}")
 
+        _LOGGER.info(f"Parsed {len(entries)} level cache entries")
         return entries
 
     async def get_scene_cache(self) -> List[SceneCacheEntry]:

@@ -179,6 +179,78 @@ class RakoMQTTBridge:
                 _LOGGER.error(f"Scene cache monitoring error: {e}")
             await asyncio.sleep(5)  # Poll every 5 seconds
 
+    async def monitor_level_cache(self) -> None:
+        """Monitor level cache updates from bridge and synchronize with MQTT state."""
+        _LOGGER.info("Starting level cache monitoring")
+        last_cache_state = {}
+        
+        while True:
+            try:
+                cache_entries = await self.rako_bridge.get_level_cache()
+                current_cache_state = {}
+                
+                for entry in cache_entries:
+                    if not entry.active or entry.deleted:
+                        continue
+                        
+                    # Create a key for tracking changes
+                    cache_key = f"{entry.room_id}:{entry.channel_id}"
+                    current_cache_state[cache_key] = entry.levels
+                    
+                    # Check if this cache entry has changed
+                    if cache_key not in last_cache_state or last_cache_state[cache_key] != entry.levels:
+                        _LOGGER.debug(f"Level cache changed for room {entry.room_id}, channel {entry.channel_id}")
+                        
+                        # Publish current level for each scene
+                        for scene_idx, level in enumerate(entry.levels[:4]):  # Only first 4 scenes
+                            if level > 0:  # Only publish active scenes
+                                scene_num = scene_idx + 1
+                                topic = f"rako/room/{entry.room_id}/channel/{entry.channel_id}/scene/{scene_num}/level"
+                                payload = {
+                                    "brightness": level,
+                                    "scene": scene_num,
+                                    "source": "level_cache"
+                                }
+                                await self.mqtt_client.publish(
+                                    topic,
+                                    json.dumps(payload),
+                                    qos=1,
+                                    retain=True
+                                )
+                        
+                        # Also publish the current active state if we can determine it
+                        # This is based on the last known scene from scene cache
+                        try:
+                            scene_cache = await self.rako_bridge.get_scene_cache()
+                            for scene_entry in scene_cache:
+                                if scene_entry.room_id == entry.room_id:
+                                    current_level = entry.levels[scene_entry.scene_id - 1] if scene_entry.scene_id <= len(entry.levels) else 0
+                                    if current_level > 0:
+                                        state_topic = f"rako/room/{entry.room_id}/channel/{entry.channel_id}/state"
+                                        state_payload = {
+                                            "state": "ON",
+                                            "brightness": current_level,
+                                            "scene": scene_entry.scene_id,
+                                            "source": "level_cache_sync"
+                                        }
+                                        await self.mqtt_client.publish(
+                                            state_topic,
+                                            json.dumps(state_payload),
+                                            qos=1,
+                                            retain=True
+                                        )
+                                    break
+                        except Exception as e:
+                            _LOGGER.debug(f"Could not synchronize scene state: {e}")
+                
+                last_cache_state = current_cache_state
+                
+            except Exception as e:
+                _LOGGER.error(f"Level cache monitoring error: {e}")
+                
+            # Poll every 30 seconds (less frequent than scene cache)
+            await asyncio.sleep(30)
+
     @asynccontextmanager
     async def setup_udp_socket(self) -> AsyncIterator[socket.socket]:
         """Setup UDP socket for receiving Rako bridge messages"""
@@ -375,6 +447,7 @@ class RakoMQTTBridge:
                     asyncio.create_task(self.process_mqtt_messages(), name="process_mqtt"),
                     asyncio.create_task(self.publish_status_updates(), name="publish_status"),
                     asyncio.create_task(self.maintain_availability(), name="maintain_availability"),
+                    asyncio.create_task(self.monitor_level_cache(), name="monitor_level_cache"),
                 ]
 
                 # Wait for first task to complete or fail
