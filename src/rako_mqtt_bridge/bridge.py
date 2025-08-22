@@ -339,7 +339,7 @@ class RakoMQTTBridge:
         while True:
             try:
                 topic, payload = await self.udp_queue.get()
-                _LOGGER.debug(f"Publishing status update: topic={topic}, payload={payload}")
+                _LOGGER.info(f"Publishing status update: topic={topic}, payload={payload}")
 
                 # Use topic directly as it already includes /state
                 await self.mqtt_client.publish(

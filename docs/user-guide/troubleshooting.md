@@ -602,6 +602,59 @@ rm -f udp_response.log
    docker logs addon_rako_mqtt_bridge | grep -i telnet
    ```
 
+#### Issue: Physical Controls Not Updating Home Assistant
+
+**Symptoms**:
+- Physical Rako switches work but don't update Home Assistant
+- Wall keypads control lights but HA shows old state
+- Room master controls don't affect individual device entities
+
+**Root Cause**: Physical Rako controls often operate on **Channel 0** (room master), while Home Assistant entities are mapped to specific channels (1, 2, 3, 4). This creates a mismatch where physical changes aren't reflected in HA.
+
+**Diagnostic Steps**:
+```bash
+# Monitor for Channel 0 status updates
+mosquitto_sub -h localhost -t "rako/room/+/channel/0/state" -v
+
+# Compare with specific channel topics
+mosquitto_sub -h localhost -t "rako/room/+/channel/+/state" -v
+
+# Check bridge logs for FADE commands on Channel 0
+docker logs addon_rako_mqtt_bridge | grep "Channel 0.*FADE"
+```
+
+**Solutions**:
+
+1. **Configure Physical Switches for Specific Channels**:
+   - Access Rako Bridge web interface
+   - Configure wall switches to control specific channels instead of Channel 0
+   - Map each switch button to individual channels (1, 2, 3, 4)
+
+2. **Bridge Channel 0 to Specific Channels** (Advanced):
+   ```yaml
+   # Add to configuration if available
+   channel_mapping:
+     room_master_relay: true    # Relay Channel 0 commands to all channels
+     channel_0_mapping:
+       - source_room: 73
+         target_channels: [1, 2, 3, 4]  # Map room 73 channel 0 to channels 1-4
+   ```
+
+3. **Create HA Automation for Channel 0**:
+   ```yaml
+   # automation.yaml - relay Channel 0 to specific devices
+   - alias: "Rako Room 73 Master Control"
+     trigger:
+       platform: mqtt
+       topic: "rako/room/73/channel/0/state"
+     action:
+       - service: light.turn_on
+         target:
+           entity_id: light.rako_room_73_channel_1
+         data:
+           brightness: "{{ trigger.payload_json.brightness }}"
+   ```
+
 #### Issue: State Synchronization Problems
 
 **Symptoms**:
@@ -836,6 +889,77 @@ echo "=== Memory Diagnostic Setup Complete ==="
    boot: auto
    auto_uart: false
    watchdog: "http://localhost:8080/health"  # If health endpoint available
+   ```
+
+#### Issue: UDP Message Debugging
+
+**Symptoms**:
+- Bridge receives UDP messages but some are ignored
+- "Unhandled UDP message" entries in logs  
+- Missing support for specific Rako command types
+
+**UDP Message Analysis**:
+```bash
+# Enable detailed UDP logging (requires debug mode)
+# In add-on configuration:
+debug: true
+
+# Monitor all UDP messages received
+docker logs addon_rako_mqtt_bridge -f | grep -i "UDP\|byte_list\|unhandled"
+
+# Filter for specific message types
+docker logs addon_rako_mqtt_bridge | grep "Command.*FADE"
+docker logs addon_rako_mqtt_bridge | grep "Command.*STOP"
+docker logs addon_rako_mqtt_bridge | grep "Command.*BUTTON_PRESS"
+```
+
+**Common UDP Message Issues**:
+
+1. **Checksum Validation Failures** (v0.3.1):
+   ```bash
+   # Current status: Checksum validation is temporarily disabled
+   docker logs addon_rako_mqtt_bridge | grep -i checksum
+   
+   # Expected log: "Checksum validation disabled - message data: [...]"
+   ```
+
+2. **Unknown Command Types**:
+   ```bash
+   # Check for unsupported command types
+   docker logs addon_rako_mqtt_bridge | grep "Unhandled.*command type"
+   
+   # Decode command bytes manually:
+   # Byte 5 in UDP message is command type
+   # 0x32 = FADE, 0x0F = STOP, 0x33 = BUTTON_PRESS, 0xFF = STATUS_UPDATE
+   ```
+
+3. **Message Format Issues**:
+   ```bash
+   # Check message length validation
+   docker logs addon_rako_mqtt_bridge | grep "Message length mismatch"
+   
+   # Check for invalid message types (non-'S' messages)
+   docker logs addon_rako_mqtt_bridge | grep "Unsupported UDP message type"
+   ```
+
+**UDP Debugging Solutions**:
+
+1. **Enable Verbose UDP Logging**:
+   ```yaml
+   # Add-on configuration
+   debug: true
+   log_level: "DEBUG"
+   verbose_udp: true  # If available
+   ```
+
+2. **Protocol Analysis**:
+   ```bash
+   # Capture raw UDP packets for analysis
+   sudo tcpdump -i any -X udp port 9761
+   
+   # Example FADE command analysis:
+   # [83, 9, 0, 74, 0, 50, 128, 0, 0, 0, 4] = 
+   # S(0x53) + 9 bytes follow + Room 74 + Channel 0 + FADE(0x32=50) + brightness 128
    ```
 
 ## Advanced Troubleshooting
@@ -1231,6 +1355,6 @@ For enterprise installations requiring professional support:
 
 ---
 
-**Last Updated**: January 2024  
-**Version**: 0.2.0  
+**Last Updated**: August 2024  
+**Version**: 0.3.1  
 **Compatibility**: Home Assistant 2024.1.0+

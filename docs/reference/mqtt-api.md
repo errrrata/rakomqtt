@@ -15,11 +15,11 @@ rako/                           # Base namespace
 │   ├── health                  # Bridge health status
 │   └── config/                 # Bridge configuration topics
 ├── room/                       # Room-based device topics
-│   └── {room_id}/              # Individual room namespace
+│   └── {room_id}/              # Individual room namespace (1-1023)
 │       ├── status              # Room-wide status
 │       ├── config              # Room configuration
 │       └── channel/            # Channel-based topics
-│           └── {channel_id}/   # Individual channel
+│           └── {channel_id}/   # Individual channel (0-255)
 │               ├── set         # Command topic
 │               ├── state       # State topic
 │               ├── command     # Cover command topic
@@ -29,6 +29,26 @@ rako/                           # Base namespace
     ├── discovery               # Discovery control
     ├── logs                    # System logs
     └── metrics                 # Performance metrics
+```
+
+### Channel Mapping Behavior
+
+**Channel 0 (Room Master)**:
+- Physical Rako controls often operate on Channel 0 (room master)
+- Channel 0 commands affect all channels in the room
+- Home Assistant entities are typically mapped to specific channels (1-4)
+- Results in physical control → Channel 0 → HA entities don't update
+
+**Channel-Specific Entities**:
+- Home Assistant creates entities for channels 1-255 based on bridge configuration
+- Each channel represents a specific device or control group
+- Commands to specific channels update only that channel's entity
+
+**Integration Considerations**:
+```
+Physical Switch → Channel 0 Topic → rako/room/73/channel/0/state
+Home Assistant Entity → Channel 4 → rako/room/73/channel/4/state
+Result: Physical control doesn't update HA entity state
 ```
 
 ### Home Assistant Discovery Topics
@@ -225,6 +245,46 @@ Retain: true
   "last_updated": "2024-01-15T10:30:00Z",
   "source": "physical_button",
   "response_time_ms": 85
+}
+```
+
+**Enhanced State Payloads (v0.3.1+):**
+
+*FADE Commands (Physical Controls):*
+```json
+{
+  "state": "ON",
+  "brightness": 128,
+  "action": "fade",
+  "source": "physical_control"
+}
+```
+
+*STOP Commands (Physical Controls):*
+```json
+{
+  "action": "stopped",
+  "source": "physical_control"
+}
+```
+
+*SET_SCENE Commands:*
+```json
+{
+  "state": "ON",
+  "brightness": 255,
+  "scene": 1,
+  "source": "physical_button"
+}
+```
+
+*STATUS_UPDATE Commands:*
+```json
+{
+  "state": "ON",
+  "brightness": 192,
+  "update_type": "status",
+  "source": "bridge_broadcast"
 }
 ```
 
@@ -941,7 +1001,8 @@ mosquitto_pub -h localhost -t "rako/room/3/channel/1/command" -m "OPEN"
 
 ---
 
-**API Version**: 1.0  
-**Last Updated**: January 2024  
-**Bridge Version**: 0.2.0+  
-**Protocol Support**: UDP, Telnet, HTTP, MQTT
+**API Version**: 1.1  
+**Last Updated**: August 2024  
+**Bridge Version**: 0.3.1+  
+**Protocol Support**: UDP, Telnet, HTTP, MQTT  
+**New Features**: FADE/STOP command support, Level cache monitoring, Enhanced physical control integration

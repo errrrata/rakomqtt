@@ -237,13 +237,14 @@ Returns: Current scene states in hex format
 Example: 04041006 (Room 4 Scene 1, Room 6 Scene 4)
 ```
 
-#### Level Cache  
-```http
-GET /levels.htm
-Content-Type: text/plain
+#### Level Cache (UDP Implementation)
+```
+UDP Command: 0x51 0x21 (Q + REQ_LEVEL + REQ_SCENECACHE)
+Port: 9761
+Response Format: X{record_type}{flags}{room}{channel}{16_level_values}
 
-Returns: Current level cache in hex format
-Format: X{record_type}{flags}{room}{channel}{16_level_values}
+Note: HTTP endpoint /levels.htm may not be supported on all bridge firmware versions.
+Bridge v0.3.1+ uses UDP-based level cache monitoring for better compatibility.
 ```
 
 ### XML Configuration Format
@@ -327,6 +328,15 @@ rako/bridge/status                            # Bridge availability
 }
 ```
 
+#### FADE Commands (Physical Controls)
+```json
+{
+  "state": "ON",           // State based on brightness
+  "brightness": 128,       // Current brightness level 0-255
+  "action": "fade"         // Indicates fade operation in progress
+}
+```
+
 #### Button Press Events
 ```json
 {
@@ -338,6 +348,13 @@ rako/bridge/status                            # Bridge availability
   "event_data": {
     "scene": 1
   }
+}
+```
+
+#### STOP Commands (Physical Controls)
+```json
+{
+  "action": "stopped"      // Indicates fade/movement stopped
 }
 ```
 
@@ -461,10 +478,16 @@ def from_byte_list(cls, byte_list: List[int]) -> 'RakoStatusMessage':
     command_byte = byte_list[5]
     data = byte_list[6:6 + data_length] if data_length > 0 else []
     
-    # Verify checksum
-    expected_checksum = calculate_checksum(byte_list[1:-1])
-    if byte_list[-1] != expected_checksum:
-        raise RakoDeserialisationException('Checksum mismatch')
+    # Note: Checksum validation temporarily disabled in v0.3.1
+    # TODO: Fix checksum calculation according to actual protocol specification
+    # expected_checksum = calculate_checksum(byte_list[1:-1])
+    # if byte_list[-1] != expected_checksum:
+    #     raise RakoDeserialisationException('Checksum mismatch')
+    
+    # Handle FADE commands (0x32)
+    if command_byte == 0x32:  # FADE
+        brightness = data[0] if data else 0
+        return cls(room_id, channel_id, RakoCommandType.FADE, brightness=brightness)
 ```
 
 This comprehensive protocol documentation enables developers to understand, debug, and extend the Rako MQTT Bridge communication protocols.
