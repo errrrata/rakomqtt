@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import socket
 from functools import lru_cache
 
-from rakomqtt.model import mqtt_payload_schema
+from rako_mqtt_bridge.model import mqtt_payload_schema
 
 _LOGGER = logging.getLogger(__name__)
 DEFAULT_TIMEOUT: Final[int] = 5

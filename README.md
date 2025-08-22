@@ -1,9 +1,10 @@
-# Rako MQTT Bridge - Home Assistant Add-on
+# Rako MQTT Bridge - Dual-Mode Deployment
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Compatible-green.svg)](https://www.home-assistant.io/)
+[![Docker](https://img.shields.io/badge/Docker-Standalone-blue.svg)](https://hub.docker.com/)
 
-A comprehensive Home Assistant Add-on that seamlessly integrates Rako lighting systems with Home Assistant through MQTT, providing automatic device discovery and native HA integration.
+A comprehensive bridge that seamlessly integrates Rako lighting systems with Home Assistant through MQTT. Supports **both Home Assistant Add-on and standalone Docker deployment** using a single codebase, inspired by the successful volvo2mqtt approach.
 
 ## 🌟 Features
 
@@ -20,44 +21,80 @@ A comprehensive Home Assistant Add-on that seamlessly integrates Rako lighting s
 - 🔢 **Extended Ranges**: Supports rooms 1-1023 and channels 1-255
 - 🛡️ **Robust Protocol**: UDP primary with telnet fallback for maximum reliability
 
+### **Dual-Mode Deployment** 🚀
+- 🏠 **Home Assistant Add-on**: Install via HA Add-on Store with auto-configuration
+- 🐳 **Standalone Docker**: Use with any system via Docker/docker-compose
+- 🔧 **Single Codebase**: One image, two deployment modes (volvo2mqtt pattern)
+- 🔍 **Auto-Detection**: Automatically detects deployment environment
+- 📡 **Environment Variables**: volvo2mqtt-style `CONF_` configuration support
+
 ### **Advanced Features**
 - 📡 **Multiple Protocols**: UDP (primary), Telnet (fallback), HTTP (config)
 - 🔄 **State Synchronization**: Real-time bidirectional state sync
 - 🎛️ **Fade Control**: 6 fade rates from instant to extra slow
 - 📊 **Comprehensive Monitoring**: Built-in diagnostics and health checks
-- 🔧 **Easy Configuration**: Minimal setup with automatic service detection
+- 🔧 **MQTT Auto-Discovery**: Automatic HA service detection for add-ons
 
 ## 📋 Prerequisites
 
-- **Home Assistant**: OS, Supervised, Container, or Core installation
-- **MQTT Integration**: Home Assistant MQTT integration configured ([Mosquitto Add-on](https://github.com/home-assistant/addons/tree/master/mosquitto) recommended)
+### **Both Deployment Modes**
 - **Rako Bridge**: Operational Rako lighting bridge (RA-BRIDGE) on same network
-- **Network**: Home Assistant must reach Rako bridge via UDP (port 9761)
+- **Network**: Bridge and system must reach Rako bridge via UDP (port 9761)
+- **MQTT Broker**: Running MQTT broker (Mosquitto recommended)
 
-## 🚀 Quick Start (5 Minutes)
+### **Home Assistant Add-on Mode**
+- **Home Assistant**: OS, Supervised, Container, or Core installation
+- **MQTT Integration**: Home Assistant MQTT integration configured
 
-### 1. Add Repository
-1. Go to **Settings** → **Add-ons** → **Add-on Store**
-2. Click **⋮** (three dots) → **Repositories**
-3. Add: `https://github.com/errrrata/rakomqtt`
+### **Standalone Docker Mode**
+- **Docker**: Docker Engine or Docker Desktop installed
+- **Network Access**: Host network mode for UDP discovery (recommended)
 
-### 2. Install Add-on
-1. Find **"Rako MQTT Bridge"** in the Add-on Store
-2. Click **Install** (coffee time ☕)
-3. Wait for installation to complete
+## 🚀 Quick Start
 
-### 3. Configure (Minimal)
+Choose your deployment mode:
+
+### 🏠 **Home Assistant Add-on Mode** (5 Minutes)
+
+1. **Add Repository**:
+   - Go to **Settings** → **Add-ons** → **Add-on Store**
+   - Click **⋮** (three dots) → **Repositories**
+   - Add: `https://github.com/errrrata/rakomqtt`
+
+2. **Install & Configure**:
+   ```yaml
+   rako_bridge_host: ""          # Auto-discovery
+   mqtt:
+     broker: "auto_broker"       # Auto-detects HA MQTT
+     username: "auto_user"       # Auto-configured
+     password: "auto_password"   # Auto-configured
+   ```
+
+3. **Start & Enjoy**:
+   - Click **Start** (enable "Start on boot")
+   - Devices appear automatically in HA! 🎉
+
+### 🐳 **Standalone Docker Mode** (2 Minutes)
+
+**Option A: Docker Compose (Recommended)**
 ```yaml
-rako_bridge_host: ""          # Leave empty for auto-discovery
-debug: false                  # Set to true for troubleshooting
-default_fade_rate: "medium"   # Fade speed preference
+version: "3.8"
+services:
+  rakomqtt:
+    image: ghcr.io/errrrata/rakomqtt:latest
+    network_mode: host
+    environment:
+      - CONF_mqtt=@json {"broker":"192.168.1.100","port":1883,"username":"user","password":"pass"}
+      - CONF_rakoData=@json {"bridge_host":""}
+    restart: unless-stopped
 ```
 
-### 4. Start & Enjoy
-1. Click **Start** (enable "Start on boot")
-2. Check **Logs** tab for successful startup
-3. Go to **Settings** → **Devices & Services** → **MQTT**
-4. Your Rako devices should appear automatically! 🎉
+**Option B: Docker Run**
+```bash
+docker run -d --name rakomqtt --network host \
+  -e CONF_mqtt='@json {"broker":"192.168.1.100","port":1883}' \
+  ghcr.io/errrrata/rakomqtt:latest
+```
 
 ## 🏗️ Supported Devices
 
@@ -205,6 +242,51 @@ docker logs -f addon_rako_mqtt_bridge
 # Debug mode provides detailed protocol traces
 # Enable via configuration: debug: true
 ```
+
+## 🚀 Dual-Mode Benefits
+
+### **Why Dual-Mode?**
+Following the successful **volvo2mqtt** pattern, this bridge provides maximum deployment flexibility:
+
+| Feature | Home Assistant Add-on | Standalone Docker | Notes |
+|---------|---------------------|------------------|-------|
+| **Installation** | HA Add-on Store | Docker Hub / GHCR | Single image, multiple sources |
+| **Configuration** | UI-based | Environment variables | `CONF_` prefix like volvo2mqtt |
+| **MQTT Setup** | Auto-configured | Manual/auto-discovery | Supervisor API integration |
+| **Updates** | HA update system | Docker image updates | Version pinning supported |
+| **Monitoring** | HA Supervisor logs | Docker logs / external | Consistent log format |
+| **Networking** | Supervisor managed | Host/bridge mode | UDP discovery in both |
+| **Storage** | `/data` persistence | Volume mounts | Configuration preservation |
+
+### **Migration Between Modes**
+- **Add-on → Docker**: Export config from UI, convert to environment variables
+- **Docker → Add-on**: Use existing MQTT broker, import settings via UI
+- **No Data Loss**: Bridge state preserved during migration
+
+## 🛠️ Enhanced Home Assistant Support
+
+### **Current Improvements (v0.3.0)**
+- ✅ **MQTT Auto-Discovery**: Automatic detection of HA MQTT service via Supervisor API
+- ✅ **Zero Configuration**: Works out-of-the-box with default HA setup
+- ✅ **Unified Entry Point**: Single codebase for both deployment modes
+- ✅ **Environment Variables**: volvo2mqtt-style configuration with `CONF_` prefix
+- ✅ **Service Dependencies**: Proper `mqtt:need` declaration in addon manifest
+- ✅ **Multi-Architecture**: Supports all HA-compatible architectures
+
+### **Planned Enhancements (v0.4.0)**
+- 🔄 **RGB/CCT Color Support**: Full color temperature and RGB control for color-capable Rako devices
+- 🔄 **Scene Position Presets**: Save and recall specific brightness levels per scene
+- 🔄 **Enhanced Config Validation**: Real-time validation with detailed error messages
+- 🔄 **Bridge Discovery UI**: Visual bridge selection in add-on configuration
+- 🔄 **Device Grouping**: Automatic room/area organization in Home Assistant
+
+### **Future Roadmap (v0.5.0+)**
+- 🔄 **Sensor Device Support**: Temperature, occupancy, and environmental sensors
+- 🔄 **Plugin Architecture**: Support for custom device types and protocols
+- 🔄 **Multi-Bridge Support**: Connect multiple Rako bridges simultaneously
+- 🔄 **Advanced Automation**: Pre-built automation blueprints for common scenarios
+- 🔄 **Web UI Dashboard**: Optional web interface for bridge management
+- 🔄 **HA Analytics Integration**: Usage patterns and optimization suggestions
 
 ## 🚨 Troubleshooting
 

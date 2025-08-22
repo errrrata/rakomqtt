@@ -2,50 +2,151 @@
 
 ## Overview
 
-The Rako MQTT Bridge Home Assistant Add-on is built using a modern **Python asyncio architecture** designed for seamless Home Assistant integration:
+The Rako MQTT Bridge is built using a **dual-mode Python asyncio architecture** designed for maximum deployment flexibility, following the successful volvo2mqtt pattern:
 
-1. **Home Assistant Add-on Framework**: Supervisor integration and lifecycle management
-2. **Async Python Bridge Core**: asyncio-based bridge with concurrent task management  
-3. **MQTT Integration Layer**: Home Assistant discovery and state synchronization
-4. **Rako Protocol Stack**: UDP/Telnet communication with Rako bridge
-5. **Development Environment**: Complete HA development stack for testing and enhancement
+1. **Dual-Mode Deployment**: Single codebase supporting both Home Assistant add-on and standalone Docker
+2. **Unified Configuration System**: Environment variables and HA addon configuration with auto-detection
+3. **Async Python Bridge Core**: asyncio-based bridge with concurrent task management  
+4. **MQTT Integration Layer**: Auto-discovery and state synchronization for both deployment modes
+5. **Rako Protocol Stack**: UDP/Telnet communication with Rako bridge
+6. **Development Environment**: Complete HA development stack for testing and enhancement
 
 ## System Architecture
 
+### Home Assistant Add-on Mode
 ```mermaid
 graph TB
-    subgraph "Home Assistant Add-on"
-        HA[Home Assistant]
+    subgraph "Home Assistant Environment"
+        HA[Home Assistant Core]
         SUP[Supervisor]
         MQTT[MQTT Broker]
     end
     
-    subgraph "Rako MQTT Bridge"
+    subgraph "Rako MQTT Bridge Container"
+        MAIN[main.py]
+        CONFIG[config.py]
         BRIDGE[RakoMQTTBridge]
         RAKO[RakoBridge]
         DISC[RakoDiscovery]
         MQTT_CLIENT[AsyncioMQTTClient]
     end
     
-    subgraph "Rako System"
+    subgraph "Rako Hardware"
         RAKO_BRIDGE[Rako Bridge]
         DEVICES[Rako Devices]
     end
     
+    SUP --> |options.json| CONFIG
+    SUP --> |MQTT service discovery| CONFIG
+    CONFIG --> MAIN
+    MAIN --> BRIDGE
     HA --> MQTT
-    SUP --> BRIDGE
     MQTT --> MQTT_CLIENT
     MQTT_CLIENT --> BRIDGE
     BRIDGE --> RAKO
     BRIDGE --> DISC
-    RAKO --> RAKO_BRIDGE
+    RAKO --> |UDP/Telnet| RAKO_BRIDGE
     DISC --> MQTT_CLIENT
     RAKO_BRIDGE --> DEVICES
 ```
 
+### Standalone Docker Mode
+```mermaid
+graph TB
+    subgraph "Docker Environment"
+        ENV[Environment Variables]
+        DOCKER[Docker Container]
+    end
+    
+    subgraph "External MQTT"
+        EXT_MQTT[External MQTT Broker]
+    end
+    
+    subgraph "Rako MQTT Bridge Container"
+        MAIN[main.py]
+        CONFIG[config.py]
+        BRIDGE[RakoMQTTBridge]
+        RAKO[RakoBridge]
+        DISC[RakoDiscovery]
+        MQTT_CLIENT[AsyncioMQTTClient]
+    end
+    
+    subgraph "Rako Hardware"
+        RAKO_BRIDGE[Rako Bridge]
+        DEVICES[Rako Devices]
+    end
+    
+    ENV --> |CONF_* vars| CONFIG
+    CONFIG --> MAIN
+    MAIN --> BRIDGE
+    EXT_MQTT --> MQTT_CLIENT
+    MQTT_CLIENT --> BRIDGE
+    BRIDGE --> RAKO
+    BRIDGE --> DISC
+    RAKO --> |UDP/Telnet| RAKO_BRIDGE
+    DISC --> MQTT_CLIENT
+    RAKO_BRIDGE --> DEVICES
+```
+
+## Dual-Mode Configuration System
+
+### Configuration Manager (`rako_mqtt_bridge/config.py`)
+
+The configuration system automatically detects deployment mode and loads appropriate configuration:
+
+```python
+class ConfigManager:
+    def __init__(self):
+        self.is_addon = self._detect_addon_mode()  # Check for /data/options.json
+        
+    def _detect_addon_mode(self) -> bool:
+        """Detect if running in Home Assistant addon mode."""
+        return os.path.exists('/data/options.json')
+        
+    def load_config(self) -> BridgeConfig:
+        if self.is_addon:
+            # Load from Home Assistant addon options
+            return self._load_addon_config()
+        else:
+            # Load from environment variables (volvo2mqtt style)
+            return self._load_env_config()
+```
+
+### Configuration Sources
+
+#### Home Assistant Add-on Mode
+- **Source**: `/data/options.json` (provided by Supervisor)
+- **MQTT Discovery**: Supervisor API (`http://supervisor/services`)  
+- **Format**: Structured YAML configuration via add-on UI
+
+#### Standalone Docker Mode  
+- **Source**: Environment variables with `CONF_` prefix
+- **MQTT Config**: Manual specification or auto-discovery
+- **Format**: volvo2mqtt-style with `@json` syntax for complex objects
+
+### Environment Variable Examples
+
+```bash
+# Simple configuration
+CONF_debug=true
+CONF_defaultFadeRate=medium
+
+# Complex JSON configuration  
+CONF_mqtt='@json {"broker":"192.168.1.100","port":1883,"username":"user","password":"pass"}'
+CONF_rakoData='@json {"bridge_host":"192.168.1.200","discover_timeout":30}'
+```
+
 ## Component Architecture
 
-### 1. Home Assistant Add-on Layer
+### 1. Entry Point (`main.py`)
+
+Unified application entry point that:
+- Detects deployment mode automatically
+- Loads appropriate configuration 
+- Initializes bridge with correct parameters
+- Handles signals and graceful shutdown
+
+### 2. Home Assistant Add-on Layer
 
 #### Add-on Configuration (`config.yaml`)
 - **Multi-architecture Support**: amd64, aarch64, armhf, armv7, i386

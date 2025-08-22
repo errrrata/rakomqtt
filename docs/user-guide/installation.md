@@ -2,22 +2,43 @@
 
 ## Overview
 
-This comprehensive guide covers installation of the Rako MQTT Bridge Home Assistant Add-on across all supported deployment scenarios, from basic Home Assistant installations to enterprise environments.
+This comprehensive guide covers **dual-mode installation** of the Rako MQTT Bridge across all supported deployment scenarios. Choose your preferred deployment mode:
+
+- **🏠 Home Assistant Add-on Mode**: Install via HA Add-on Store with automatic configuration
+- **🐳 Standalone Docker Mode**: Deploy independently using Docker/docker-compose
+
+Both modes use the **same codebase and container image**, following the proven volvo2mqtt pattern.
 
 ## Prerequisites
 
-### Required Components
+### Common Requirements (Both Modes)
+
+#### Rako System
+- **Rako Bridge (RA-BRIDGE)**: Firmware version 2.0+ recommended
+- **Network Connectivity**: Same network segment as deployment system
+- **Port Access**: UDP port 9761 accessible for discovery and communication
+- **Devices**: Rako lighting/control devices configured in bridge
+
+#### MQTT Broker
+- **Add-on Mode**: Mosquitto Broker Add-on (auto-configured) or external broker
+- **Standalone Mode**: External MQTT broker (Eclipse Mosquitto, HiveMQ, etc.)
+- **Requirements**: MQTT v3.1.1 or v5.0 support, authentication optional
+
+### Home Assistant Add-on Mode Prerequisites
 
 #### Home Assistant Installation
-- **Home Assistant OS**: Version 2024.1.0 or later
+- **Home Assistant OS**: Version 2024.1.0 or later (recommended)
 - **Home Assistant Supervised**: Docker 20.10+ on supported Linux distributions
 - **Home Assistant Container**: Docker 20.10+ or Podman 3.0+
 - **Home Assistant Core**: Python 3.12+ with manual dependency management
 
-#### MQTT Broker
-- **Recommended**: Mosquitto Broker Add-on for Home Assistant
-- **Alternative**: External MQTT broker (Eclipse Mosquitto, HiveMQ, etc.)
-- **Requirements**: MQTT v3.1.1 or v5.0 support with authentication
+### Standalone Docker Mode Prerequisites
+
+#### Docker Environment
+- **Docker Engine**: Version 20.10+ or Docker Desktop
+- **Docker Compose**: Version 2.0+ (for compose deployments)
+- **Container Runtime**: Docker or Podman with network host support
+- **Operating System**: Linux, Windows (Docker Desktop), macOS (Docker Desktop)
 
 #### Rako System
 - **Rako Bridge (RA-BRIDGE)**: Firmware version 2.0+ recommended

@@ -22,21 +22,31 @@ This repository contains:
 
 ## Development Commands
 
-### Add-on Development
+### Dual-Mode Development
 ```bash
 # Testing
 pytest                    # Run bridge tests
 pytest -v                # Verbose test output
 pytest --cov            # Test coverage
+python3 test_config.py   # Test dual-mode configuration (if exists)
 
 # Code Quality  
 black .                  # Format Python code
 pylint rako_mqtt_bridge/ # Lint bridge code
 mypy rako_mqtt_bridge/   # Type checking
 
-# Running the Add-on
-docker-compose up -d      # Docker deployment
-./run.sh                 # Home Assistant Supervisor context
+# Local Development
+python3 main.py          # Run directly (detects mode automatically)
+docker-compose up -d     # Standalone Docker mode
+docker build -t rakomqtt . # Build container image
+
+# Configuration Testing
+# Test Home Assistant addon mode:
+mkdir -p /tmp/test_data && echo '{"debug":true}' > /tmp/test_data/options.json
+ln -sf /tmp/test_data /data && python3 main.py
+
+# Test standalone Docker mode:
+export CONF_debug=true CONF_mqtt='@json {"broker":"localhost"}' && python3 main.py
 ```
 
 ### Home Assistant Development
@@ -55,13 +65,17 @@ python -m pytest tests/ # Run supervisor tests
 
 ## Architecture Overview
 
-### Home Assistant Add-on Structure
+### Dual-Mode Architecture
 
-**Add-on Configuration** (`config.yaml`): Standard HA add-on manifest with multi-architecture support, service dependencies (`mqtt:need`), and configuration schema.
+**Configuration Management** (`rako_mqtt_bridge/config.py`): Unified configuration system supporting both environment variables (standalone) and Home Assistant addon options (addon mode), with automatic deployment detection.
 
-**Supervisor Integration** (`run.sh`): Uses bashio for HA Supervisor API integration, automatic MQTT service discovery, and configuration management.
+**Single Entry Point** (`main.py`): Unified application entry point that automatically detects deployment mode and configures accordingly, replacing separate run scripts.
 
-**Docker Integration**: Built on official HA base images with proper add-on lifecycle management.
+**Environment Variable Support**: volvo2mqtt-style `CONF_` prefixed environment variables with `@json` syntax for complex configurations.
+
+**MQTT Auto-Discovery**: Automatic detection and configuration of Home Assistant MQTT service via Supervisor API in addon mode.
+
+**Docker Integration**: Built on official HA base images with multi-architecture support and health checks.
 
 ### Rako Bridge Components
 
@@ -98,17 +112,24 @@ The included Home Assistant repositories enable:
 1. **HA Command**: HA → MQTT → `RakoCommand.from_mqtt()` → UDP/Telnet → Rako Bridge
 2. **Status Update**: Rako Bridge → UDP → `RakoStatusMessage.from_byte_list()` → MQTT → HA
 3. **Device Discovery**: Rako Bridge XML → `RakoDiscovery` → MQTT Discovery → HA Device Registry
-4. **Add-on Lifecycle**: HA Supervisor → bashio → Configuration → Bridge Startup
+4. **Dual-Mode Lifecycle**: 
+   - **Addon**: HA Supervisor → Config Detection → MQTT Auto-Discovery → Bridge Startup
+   - **Standalone**: Environment Variables → Config Parsing → Manual MQTT Config → Bridge Startup
 
 ### Configuration Management
 
-**Add-on Options** (`config.yaml` schema):
-- Bridge host discovery (optional - auto-detects)
-- MQTT service integration (automatic via Supervisor)
-- Fade rate preferences
-- Debug logging control
+**Dual-Mode Configuration**:
+- **Addon Mode**: UI-based configuration through `config.yaml` schema with MQTT auto-discovery
+- **Standalone Mode**: Environment variables with `CONF_` prefix and `@json` syntax
+- **Auto-Detection**: Automatic deployment mode detection via `/data/options.json` presence
+- **MQTT Discovery**: Supervisor API integration for automatic MQTT service configuration
 
-**Supervisor Integration**: Automatic detection and configuration of HA MQTT service, add-on lifecycle management, and log integration.
+**Configuration Options**:
+- Bridge host discovery (optional - auto-detects via UDP)
+- MQTT service integration (automatic in addon mode, manual in standalone)
+- Fade rate preferences (6 levels from instant to extra slow)
+- Debug logging control with detailed protocol traces
+- Timing parameters (discovery timeout, update intervals, reconnection timing)
 
 ### Error Handling & Reliability
 

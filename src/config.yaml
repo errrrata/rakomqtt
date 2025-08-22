@@ -1,0 +1,43 @@
+name: "Rako MQTT Bridge"
+version: "0.3.0"
+slug: "rako_mqtt_bridge"
+description: "Bridge between Rako lighting system and MQTT with extended feature support"
+url: "https://github.com/errrrata/rakomqtt"
+arch:
+  - armhf
+  - armv7
+  - aarch64
+  - amd64
+  - i386
+startup: application
+boot: auto
+host_network: true
+services:
+  - mqtt:need
+init: false
+options:
+  rako_bridge_host: ""
+  debug: false
+  default_fade_rate: "medium"
+  mqtt:
+    broker: "auto_broker"
+    port: "auto_port"
+    username: "auto_user"
+    password: "auto_password"
+  rako_data:
+    discover_timeout: 30
+    status_update_interval: 60
+    reconnect_interval: 300
+schema:
+  rako_bridge_host: str?
+  debug: bool
+  default_fade_rate: list(instant|fast|medium|slow|very_slow|extra_slow)
+  mqtt:
+    broker: str
+    port: int?
+    username: str?
+    password: str?
+  rako_data:
+    discover_timeout: int?
+    status_update_interval: int?
+    reconnect_interval: int?

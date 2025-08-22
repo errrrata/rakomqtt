@@ -27,7 +27,7 @@ def validate_python() -> NoReturn | None:
         print(
             f"Rako MQTT Bridge requires at least Python {'.'.join(map(str, REQUIRED_PYTHON_VER))}"
         )
-        sys.exit(1)
+        return 1
     return None
 
 
@@ -67,24 +67,38 @@ def setup_logging(debug: bool = False) -> None:
 async def shutdown(signal_received: signal.Signals, loop: asyncio.AbstractEventLoop) -> None:
     """Handle shutdown gracefully."""
     _LOGGER.info(f"Received signal {signal_received.name}, initiating graceful shutdown...")
-    tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
-
-    # Set shutdown flag
+    
+    # Set shutdown flag first
     setattr(loop, 'shutdown_flag', True)
+    
+    # Get all tasks except current task and shutdown tasks
+    tasks = [
+        t for t in asyncio.all_tasks() 
+        if t is not asyncio.current_task() and not t.get_name().startswith("shutdown-")
+    ]
 
-    # Cancel all tasks
-    for task in tasks:
-        task.cancel()
-        _LOGGER.debug(f"Cancelling task: {task.get_name()}")
+    if tasks:
+        # Cancel all tasks
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+                _LOGGER.debug(f"Cancelling task: {task.get_name()}")
 
-    _LOGGER.info(f"Cancelling {len(tasks)} outstanding tasks")
+        _LOGGER.info(f"Cancelling {len(tasks)} outstanding tasks")
 
-    # Wait for all tasks to complete with a timeout
-    with suppress(asyncio.CancelledError):
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # Wait for all tasks to complete with a timeout
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*tasks, return_exceptions=True),
+                timeout=5.0
+            )
+        except asyncio.TimeoutError:
+            _LOGGER.warning("Some tasks did not complete within timeout")
+        except Exception as e:
+            _LOGGER.debug(f"Exception during task cleanup: {e}")
+    else:
+        _LOGGER.info("No outstanding tasks to cancel")
 
-    # Stop accepting new tasks
-    loop.stop()
     _LOGGER.info("Shutdown complete")
 
 
@@ -155,9 +169,11 @@ async def main_async() -> None:
         await run_bridge_with_config(config)
     except KeyboardInterrupt:
         _LOGGER.info("Received keyboard interrupt, initiating shutdown...")
+    except asyncio.CancelledError:
+        _LOGGER.info("Application cancelled during shutdown")
     except Exception as e:
         _LOGGER.error(f"Application crashed: {e}", exc_info=True)
-        sys.exit(1)
+        return 1
     finally:
         # Ensure cleanup in case of any exit
         if not getattr(loop, 'shutdown_flag', False):
@@ -166,6 +182,7 @@ async def main_async() -> None:
 
 def main() -> NoReturn | None:
     """Entry point for the application."""
+    loop = None
     try:
         if sys.platform == "win32":
             # Use ProactorEventLoop on Windows for better signal handling
@@ -178,12 +195,35 @@ def main() -> NoReturn | None:
         return loop.run_until_complete(main_async())
     except KeyboardInterrupt:
         _LOGGER.info("Received keyboard interrupt during startup")
+        return 0
+    except (asyncio.CancelledError, Exception) as e:
+        if isinstance(e, asyncio.CancelledError):
+            _LOGGER.info("Application cancelled during shutdown")
+            return 0
+        else:
+            _LOGGER.error(f"Fatal error: {e}", exc_info=True)
+            return 1
     finally:
-        try:
-            loop.close()
-        except Exception as e:
-            _LOGGER.error(f"Error closing event loop: {e}")
+        if loop is not None:
+            try:
+                # Cancel any remaining tasks
+                pending = asyncio.all_tasks(loop)
+                if pending:
+                    for task in pending:
+                        task.cancel()
+                    # Give tasks a chance to clean up
+                    loop.run_until_complete(
+                        asyncio.gather(*pending, return_exceptions=True)
+                    )
+            except Exception as e:
+                _LOGGER.debug(f"Error during final cleanup: {e}")
+            finally:
+                try:
+                    loop.close()
+                except Exception as e:
+                    _LOGGER.debug(f"Error closing event loop: {e}")
 
 
 if __name__ == '__main__':
-    sys.exit(main() or 0)
+    exit_code = main() or 0
+    sys.exit(exit_code)

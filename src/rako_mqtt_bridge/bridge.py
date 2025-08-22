@@ -8,8 +8,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
 import paho.mqtt.client as mqtt
 
-from rakomqtt.RakoBridge import RakoBridge, RakoCommand
-from rakomqtt.discovery import RakoDiscovery
+from rako_mqtt_bridge.RakoBridge import RakoBridge, RakoCommand
+from rako_mqtt_bridge.discovery import RakoDiscovery
 
 _LOGGER = logging.getLogger(__name__)
 

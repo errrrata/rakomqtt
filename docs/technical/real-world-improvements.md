@@ -20,7 +20,9 @@ This document provides a comprehensive analysis of real-world issues discovered 
 ✅ **Asyncio Architecture**: Proper concurrent task management  
 ✅ **Discovery Integration**: Functional HA auto-discovery  
 ✅ **Multi-Protocol Support**: UDP primary, Telnet fallback  
-✅ **Docker Integration**: Proper containerization  
+✅ **Dual-Mode Deployment**: Home Assistant addon and standalone Docker support  
+✅ **Configuration System**: volvo2mqtt-style environment variables with auto-detection  
+✅ **MQTT Auto-Discovery**: Supervisor API integration for automatic service detection  
 
 #### Critical Weaknesses
 ❌ **Incomplete Protocol Coverage**: Missing command types and status messages  
@@ -474,7 +476,7 @@ class MetricsCollector:
             await asyncio.sleep(interval)
 ```
 
-#### Configuration Management
+#### Configuration Management ✅ COMPLETED (v0.3.0)
 
 **Problem: Hard-coded Configuration** (`bridge.py:132-135`)
 ```python
@@ -484,7 +486,7 @@ MQTT_TOPICS: Final[List[Tuple[str, int]]] = [
 ]  # Fixed topics, not configurable
 ```
 
-**Enhanced Configuration:**
+**✅ Implemented Solution - Unified Configuration System:**
 ```python
 @dataclass
 class BridgeConfiguration:
@@ -524,9 +526,9 @@ class BridgeConfiguration:
         # Implementation for loading from file
         pass
         
-    @classmethod
+    @classmethod  
     def from_home_assistant(cls, options: Dict[str, Any]) -> 'BridgeConfiguration':
-        """Convert Home Assistant add-on options to bridge configuration."""
+        """✅ IMPLEMENTED: Convert Home Assistant add-on options to bridge configuration."""
         return cls(
             mqtt_topics=[
                 ("rako/room/+/channel/+/set", 1),
@@ -662,31 +664,41 @@ class ConnectionManager:
 
 ## Implementation Roadmap
 
+### 📅 Phase 0: Deployment Architecture ✅ COMPLETED (v0.3.0)
+
+#### Dual-Mode Implementation  
+- ✅ **Environment Variable Support**: volvo2mqtt-style `CONF_` configuration
+- ✅ **Automatic Mode Detection**: `/data/options.json` presence detection
+- ✅ **MQTT Auto-Discovery**: Supervisor API integration for service detection
+- ✅ **Unified Entry Point**: Single `main.py` for both deployment modes
+- ✅ **Configuration Manager**: Unified config system with JSON parsing
+- ✅ **Docker Optimization**: Multi-architecture support, health checks
+
 ### 📅 Phase 1: Critical Fixes (Weeks 1-4)
 
 #### Week 1: Error Handling & Diagnostics
-- ✅ Implement comprehensive error reporting to MQTT
-- ✅ Add command result tracking and confirmation
-- ✅ Create system metrics collection and publishing
-- ✅ Add connection health monitoring
+- 🔄 Implement comprehensive error reporting to MQTT
+- 🔄 Add command result tracking and confirmation
+- 🔄 Create system metrics collection and publishing
+- 🔄 Add connection health monitoring
 
 #### Week 2: Protocol Enhancement
-- ✅ Implement missing command types (STORE, IDENT, HOLIDAY)
-- ✅ Add checksum validation for all messages
-- ✅ Enhance status message parsing
-- ✅ Add UDP connection resilience
+- 🔄 Implement missing command types (STORE, IDENT, HOLIDAY)
+- 🔄 Add checksum validation for all messages
+- 🔄 Enhance status message parsing
+- 🔄 Add UDP connection resilience
 
 #### Week 3: Device Support Expansion  
-- ✅ Add support for curtains, blinds, radiators
-- ✅ Implement color-changing light support
-- ✅ Add sensor device discovery
-- ✅ Create device capability detection
+- 🔄 Add support for curtains, blinds, radiators
+- 🔄 Implement color-changing light support
+- 🔄 Add sensor device discovery
+- 🔄 Create device capability detection
 
 #### Week 4: State Management
-- ✅ Implement persistent state storage
-- ✅ Add state restoration on startup
-- ✅ Create entity availability tracking
-- ✅ Add last-seen timestamps
+- 🔄 Implement persistent state storage
+- 🔄 Add state restoration on startup
+- 🔄 Create entity availability tracking
+- 🔄 Add last-seen timestamps
 
 ### 📅 Phase 2: Advanced Features (Weeks 5-8)
 
@@ -694,7 +706,7 @@ class ConnectionManager:
 - 🔄 Implement user-based command authorization
 - 🔄 Add rate limiting and audit logging
 - 🔄 Create encrypted configuration storage
-- 🔄 Add MQTT authentication integration
+- ✅ **Add MQTT authentication integration** - Optional MQTT auth support in dual-mode config
 
 #### Week 6: Discovery Enhancement
 - 🔄 Multi-method bridge discovery (UPnP, mDNS, network scan)
@@ -731,14 +743,14 @@ class ConnectionManager:
 #### Week 11: Advanced Home Assistant Integration
 - 🔄 Custom entity attributes
 - 🔄 Event-driven automation
-- 🔄 Area-based device organization
+- ✅ **Area-based device organization** - Room-based device grouping implemented  
 - 🔄 Scene synchronization
 
 #### Week 12: Developer Experience
-- 🔄 Comprehensive API documentation
+- ✅ **Comprehensive API documentation** - Dual-mode deployment guides created
 - 🔄 Testing framework
-- 🔄 Configuration validation
-- 🔄 Debug mode enhancements
+- ✅ **Configuration validation** - JSON schema validation and environment variable parsing
+- ✅ **Debug mode enhancements** - Unified debug logging across both deployment modes
 
 ## Technical Specifications
 
