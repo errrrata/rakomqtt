@@ -139,8 +139,16 @@ class RakoStatusMessage:
 
         # Extract checksum (last byte) and validate
         message_checksum = byte_list[-1]
-        message_without_checksum = byte_list[:-1]
-        calculated_checksum = RakoBridge.calculate_checksum(message_without_checksum)
+        
+        # For status messages (0x53), CRC does not include the bytes-to-follow byte (per protocol doc page 12)
+        if byte_list[0] == 0x53:  # 'S' for status
+            # Skip bytes-to-follow (index 1) in checksum calculation
+            checksum_bytes = [byte_list[0]] + byte_list[2:-1]  # S + room/channel/command/data (skip length byte)
+        else:
+            # For other message types, include all bytes except checksum
+            checksum_bytes = byte_list[:-1]
+            
+        calculated_checksum = RakoBridge.calculate_checksum(checksum_bytes)
         
         if message_checksum != calculated_checksum:
             _LOGGER.warning(
@@ -557,7 +565,10 @@ class RakoBridge:
         except Exception as e:
             _LOGGER.error(f"Error parsing UDP level cache response: {e}")
 
-        _LOGGER.info(f"Parsed {len(entries)} level cache entries")
+        if entries:
+            _LOGGER.debug(f"Parsed {len(entries)} level cache entries")
+        else:
+            _LOGGER.debug("No level cache entries found")
         return entries
 
     async def get_scene_cache(self) -> List[SceneCacheEntry]:

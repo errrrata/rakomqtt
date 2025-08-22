@@ -243,7 +243,9 @@ class RakoMQTTBridge:
                         except Exception as e:
                             _LOGGER.debug(f"Could not synchronize scene state: {e}")
                 
-                last_cache_state = current_cache_state
+                # Only update state if we had changes
+                if current_cache_state != last_cache_state:
+                    last_cache_state = current_cache_state
                 
             except Exception as e:
                 _LOGGER.error(f"Level cache monitoring error: {e}")
