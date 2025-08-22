@@ -10,6 +10,8 @@ import paho.mqtt.client as mqtt
 
 from rako_mqtt_bridge.RakoBridge import RakoBridge, RakoCommand
 from rako_mqtt_bridge.discovery import RakoDiscovery
+from rako_mqtt_bridge.channel_manager import ChannelStateManager
+from rako_mqtt_bridge.logging_config import bridge_logger, log_mqtt_message, log_bridge_operation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -155,6 +157,7 @@ class RakoMQTTBridge:
         )
         self.mqtt_client = AsyncioMQTTClient(mqtt_host, mqtt_port, mqtt_user, mqtt_password)
         self.udp_queue: asyncio.Queue[Tuple[str, Dict[str, Any]]] = asyncio.Queue()
+        self.channel_manager = ChannelStateManager(self.mqtt_client)
 
     async def monitor_scene_cache(self) -> None:
         """Monitor scene cache updates from bridge."""
@@ -324,8 +327,21 @@ class RakoMQTTBridge:
                 )
 
                 if rako_command:
-                    _LOGGER.info(f"Sending command to Rako bridge: {rako_command}")
-                    # Fix: Await the post_command coroutine
+                    # Use structured logging for commands
+                    bridge_logger.info(
+                        "Sending command to Rako bridge",
+                        extra={
+                            'room_id': rako_command.room_id,
+                            'channel_id': rako_command.channel_id,
+                            'command_type': rako_command.command.name if rako_command.command else 'level_set',
+                            'brightness': rako_command.brightness,
+                            'scene': rako_command.scene,
+                            'fade_rate': rako_command.fade_rate.name if rako_command.fade_rate else None,
+                            'mqtt_topic': message.topic
+                        }
+                    )
+                    
+                    # Await the post_command coroutine
                     await self.rako_bridge.post_command(rako_command)
                 else:
                     _LOGGER.warning(f"Could not create RakoCommand from message: {message.topic} {payload_str}")
@@ -334,31 +350,49 @@ class RakoMQTTBridge:
 
 
     async def publish_status_updates(self) -> None:
-        """Publish Rako status updates to MQTT"""
+        """Publish Rako status updates to MQTT using smart channel management."""
         _LOGGER.info("Starting status update publisher")
         while True:
             try:
                 topic, payload = await self.udp_queue.get()
-                _LOGGER.info(f"Publishing status update: topic={topic}, payload={payload}")
-
-                # Use topic directly as it already includes /state
-                await self.mqtt_client.publish(
-                    topic,
-                    json.dumps(payload),
-                    qos=1,
-                    retain=True
-                )
-
-                # If this is a channel state update, also update channel 0 state
-                if '/channel/' in topic and not topic.endswith('/channel/0/state'):
-                    room_id = topic.split('/')[2]
-                    channel0_topic = f"rako/room/{room_id}/channel/0/state"
+                
+                # Extract room and channel IDs from topic
+                if '/channel/' in topic:
+                    topic_parts = topic.split('/')
+                    if len(topic_parts) >= 5:
+                        room_id = int(topic_parts[2])
+                        channel_id = int(topic_parts[4])
+                        
+                        # Use structured logging for status updates
+                        bridge_logger.info(
+                            "Processing channel status update",
+                            extra={
+                                'room_id': room_id,
+                                'channel_id': channel_id,
+                                'payload_size': len(json.dumps(payload)),
+                                'source': payload.get('source', 'rako_bridge'),
+                                'action': payload.get('action', 'state_change')
+                            }
+                        )
+                        
+                        # Use smart channel manager for intelligent publishing
+                        await self.channel_manager.publish_channel_state(
+                            room_id=room_id,
+                            channel_id=channel_id, 
+                            payload=payload,
+                            source=payload.get('source', 'rako_bridge')
+                        )
+                    else:
+                        _LOGGER.warning(f"Invalid topic format: {topic}")
+                else:
+                    # Non-channel topics (like bridge status) - publish directly
                     await self.mqtt_client.publish(
-                        channel0_topic,
+                        topic,
                         json.dumps(payload),
                         qos=1,
                         retain=True
                     )
+                    
             except Exception as e:
                 _LOGGER.error(f"Error publishing status: {e}")
                 await asyncio.sleep(1)
@@ -423,6 +457,12 @@ class RakoMQTTBridge:
                 await self.rako_bridge._telnet.disconnect()
             except Exception as e:
                 _LOGGER.error(f"Error closing telnet connection: {e}")
+
+        # Cleanup channel manager
+        try:
+            await self.channel_manager.cleanup()
+        except Exception as e:
+            _LOGGER.error(f"Error cleaning up channel manager: {e}")
 
         _LOGGER.info("Shutdown completed")
 

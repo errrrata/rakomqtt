@@ -418,13 +418,19 @@ class RakoBridge:
     port: Final[int] = 9761
 
     def __init__(self, host: Optional[str] = None, default_fade_rate: str = "medium"):
-        self.host = host if host else self.find_bridge()
+        self.host = host  # Discovery will happen async if host is None
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._socket.settimeout(DEFAULT_TIMEOUT)
         self._telnet: Optional[RakoTelnetInterface] = None
         self._use_telnet = False
         self._command_retries = 3
         self.default_fade_rate = RakoFadeRate.from_string(default_fade_rate)
+        
+    async def ensure_host(self) -> bool:
+        """Ensure bridge host is available, discover if needed."""
+        if not self.host:
+            self.host = await self.find_bridge()
+        return self.host is not None
 
     def create_command(self, room_id: int, channel_id: int,
                       scene: Optional[int] = None,
@@ -457,39 +463,57 @@ class RakoBridge:
         Sends UDP query command 0x51 with 0x21 (REQ_SCENECACHE + REQ_LEVEL)
         as documented in the official protocol specification.
         """
-        if not self.host:
+        from .result import Result, bridge_error, ErrorSeverity
+        
+        if not await self.ensure_host():
+            _LOGGER.warning("No bridge host available for level cache query")
             return []
             
+        result = await self._get_level_cache_impl()
+        
+        if result.is_error:
+            result.log_if_error()
+            return []  # Return empty list for backward compatibility
+            
+        return result.value
+        
+    async def _get_level_cache_impl(self):
+        """Implementation of level cache retrieval with Result pattern."""
+        from .socket_utils import udp_query
+        from .result import Result, bridge_error, ErrorSeverity
+        
         try:
             # Create UDP query command: 0x51 (Q for query) + 0x21 (REQ_LEVEL + REQ_SCENECACHE)
-            command = [0x51, 0x21]
+            command = bytes([0x51, 0x21])
             
-            # Send UDP request
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.settimeout(DEFAULT_TIMEOUT)
+            _LOGGER.info(f"Sending level cache UDP query: {command.hex()}")
+            response_data = await udp_query(
+                host=self.host, 
+                port=self.port, 
+                command=command,
+                response_size=2048,  # Up to 32 records * 21 bytes each
+                timeout=DEFAULT_TIMEOUT
+            )
             
-            try:
-                _LOGGER.info(f"Sending level cache UDP query: {[hex(b) for b in command]}")
-                sock.sendto(bytes(command), (self.host, self.port))
+            if response_data is None:
+                return Result.error(bridge_error(
+                    "Level cache UDP request failed or timed out",
+                ))
                 
-                # Receive response (can be large, up to 32 records * 21 bytes each)
-                response_data, addr = sock.recvfrom(2048)
-                response_bytes = list(response_data)
-                
-                _LOGGER.info(f"Received level cache response: {len(response_bytes)} bytes")
-                _LOGGER.debug(f"Response bytes: {[hex(b) for b in response_bytes[:20]]}...")  # Log first 20 bytes
-                
-                return self._parse_level_cache_udp(response_bytes)
-                
-            finally:
-                sock.close()
-                
-        except socket.timeout:
-            _LOGGER.info("Level cache UDP request timed out")
-            return []
+            response_bytes = list(response_data)
+            _LOGGER.info(f"Received level cache response: {len(response_bytes)} bytes")
+            _LOGGER.debug(f"Response bytes: {[hex(b) for b in response_bytes[:20]]}...")
+            
+            entries = self._parse_level_cache_udp(response_bytes)
+            return Result.ok(entries)
+            
         except Exception as e:
-            _LOGGER.error(f"Failed to get level cache via UDP: {e}")
-            return []
+            return Result.from_exception(
+                e,
+                message="Failed to retrieve level cache",
+                code="LEVEL_CACHE_ERROR",
+                severity=ErrorSeverity.HIGH
+            )
 
     def _parse_level_cache_udp(self, response_bytes: List[int]) -> List[LevelCacheEntry]:
         """Parse UDP level cache response according to protocol documentation.
@@ -599,33 +623,26 @@ class RakoBridge:
         return entries
 
     @classmethod
-    def find_bridge(cls) -> Optional[str]:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.settimeout(DEFAULT_TIMEOUT)
-
-        resp = cls.poll_for_bridge_response(sock)
-        if resp:
-            _, (host, _) = resp
-            _LOGGER.debug(f'Found Rako bridge at {host}')
+    async def find_bridge(cls) -> Optional[str]:
+        """Find Rako bridge on network using UDP broadcast discovery."""
+        from .socket_utils import broadcast_discover
+        
+        _LOGGER.info("Starting Rako bridge discovery...")
+        responses = await broadcast_discover(
+            port=cls.port,
+            discovery_message=b'D',
+            timeout=DEFAULT_TIMEOUT,
+            max_responses=1  # We only need the first bridge
+        )
+        
+        if responses:
+            host, response_data = responses[0]
+            _LOGGER.info(f'Found Rako bridge at {host}')
+            _LOGGER.debug(f"Discovery response: {response_data}")
             return host
         else:
-            _LOGGER.error('Cannot find a Rako bridge after 3 attempts')
+            _LOGGER.error('Cannot find a Rako bridge on network')
             return None
-
-    @classmethod
-    def poll_for_bridge_response(cls, sock: socket.socket) -> Optional[Tuple[bytes, Any]]:
-        sock.bind(('', 0))
-        for i in range(1, 4):
-            _LOGGER.debug(f"Broadcasting attempt #{i} to find Rako bridge...")
-            sock.sendto(b'D', ('255.255.255.255', cls.port))
-            try:
-                resp = sock.recvfrom(256)
-                _LOGGER.debug(f"Received response: {resp}")
-                return resp
-            except socket.timeout:
-                _LOGGER.debug(f"No Rako bridge found on try #{i}")
-        return None
 
     @staticmethod
     def calculate_checksum(data: List[int]) -> int:

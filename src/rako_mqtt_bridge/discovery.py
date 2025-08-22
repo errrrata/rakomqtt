@@ -157,57 +157,17 @@ class RakoDiscovery:
             retain=True
         )
 
-    async def _test_bridge_connectivity(self) -> None:
-        """Test connectivity to the Rako bridge."""
-        _LOGGER.debug("Testing connection to Rako bridge...")
-        async with aiohttp.ClientSession() as session:
-            url = f"http://{self.rako_bridge_host}/rako.xml"
-            async with session.get(url, timeout=self.TIMEOUT) as response:
-                response.raise_for_status()
-                _LOGGER.debug("Successfully connected to Rako bridge")
-
-    async def _async_get_bridge_info(self) -> RakoBridgeInfo:
-        """Get bridge version and info from XML."""
-        async with aiohttp.ClientSession() as session:
-            url = f"http://{self.rako_bridge_host}/rako.xml"
-            async with session.get(url) as response:
-                content = await response.text()
-                root = ET.fromstring(content)
-                info = root.find('info')
-
-                return RakoBridgeInfo(
-                    version=info.findtext('version', ''),
-                    build_date=info.findtext('buildDate', ''),
-                    host_name=info.findtext('hostName', '').strip(),
-                    host_ip=info.findtext('hostIP', ''),
-                    host_mac=info.findtext('hostMAC', ''),
-                    hw_status=info.findtext('hwStatus', ''),
-                    db_version=info.findtext('dbVersion', '')
-                )
-
-    async def _async_get_rooms_from_bridge(self) -> List[RakoRoom]:
-        """Fetch and parse room configuration from the bridge."""
-        _LOGGER.debug("Fetching room configuration from bridge...")
-        async with aiohttp.ClientSession() as session:
-            url = f"http://{self.rako_bridge_host}/rako.xml"
-            async with session.get(url, timeout=self.TIMEOUT) as response:
-                content = await response.text()
-                _LOGGER.debug(f"Received XML content (length: {len(content)})")
-
-        root = ET.fromstring(content)
-        _LOGGER.debug("Successfully parsed XML")
-        rooms: List[RakoRoom] = []
+    async def _get_bridge_configuration(self):
+        """Get complete bridge configuration with single HTTP request."""
+        from .http_client import bridge_http_client
         
-        for room_elem in root.findall('.//Room'):
-            try:
-                room = self._parse_room_element(room_elem)
-                if room:
-                    rooms.append(room)
-            except Exception as e:
-                _LOGGER.error(f"Failed to process room element: {e}")
-                continue
-
-        return sorted(rooms, key=lambda x: x.id)
+        async with bridge_http_client(self.rako_bridge_host, timeout=self.TIMEOUT) as client:
+            # Test connectivity first
+            if not await client.test_connectivity():
+                raise ConnectionError(f"Cannot connect to bridge at {self.rako_bridge_host}")
+                
+            # Get combined configuration
+            return await client.get_bridge_configuration()
 
     def _parse_scene_element(self, scene_elem: ET.Element) -> Optional[RakoScene]:
         """Parse a scene element from the XML."""
@@ -338,8 +298,10 @@ class RakoDiscovery:
         _LOGGER.info(f"Starting discovery for Rako bridge at {self.rako_bridge_host}")
 
         try:
-            # Get bridge info first
-            bridge_info = await self._async_get_bridge_info()
+            # Get complete bridge configuration with single HTTP request
+            config = await self._get_bridge_configuration()
+            bridge_info = config.bridge_info
+            rooms = config.rooms
 
             # Update device info with actual bridge version
             self.device_base_info.update({
@@ -362,15 +324,11 @@ class RakoDiscovery:
                 }
             )
 
-            await self._test_bridge_connectivity()
-            rooms = await self._async_get_rooms_from_bridge()
             _LOGGER.info(f"Found {len(rooms)} rooms in bridge configuration")
 
             for room in rooms:
                 _LOGGER.debug(f"Processing room: {room}")
                 try:
-                    # Skip room config as we're only using channel interface
-
                     # Process all channels including channel 0
                     await self._async_publish_channel_config(
                         room,
@@ -384,9 +342,6 @@ class RakoDiscovery:
 
             _LOGGER.info("Discovery configuration completed successfully")
 
-        except ClientError as e:
-            _LOGGER.error(f"HTTP connection error during discovery: {e}")
-            raise
         except Exception as e:
             _LOGGER.error(f"Failed to complete discovery: {e}", exc_info=True)
             raise
