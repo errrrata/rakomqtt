@@ -891,6 +891,65 @@ echo "=== Memory Diagnostic Setup Complete ==="
    watchdog: "http://localhost:8080/health"  # If health endpoint available
    ```
 
+#### Issue: Result Pattern Error Handling
+
+**Symptoms** (Post-v0.3.0 Refactoring):
+- "Result error not handled" entries in logs
+- Operations failing silently due to unhandled Result errors
+- Inconsistent error responses between components
+
+**Result Pattern Analysis**:
+```bash
+# Monitor Result pattern error handling
+docker logs addon_rako_mqtt_bridge -f | grep -i "Result\|Error\|.is_error"
+
+# Check for unhandled Result errors
+docker logs addon_rako_mqtt_bridge | grep "Result.*error.*not.*handled"
+
+# Monitor structured error logging
+docker logs addon_rako_mqtt_bridge | grep -E "ERROR.*context|structured.*error"
+```
+
+**Result Pattern Diagnostic**:
+```bash
+# Test Result pattern error propagation
+#!/bin/bash
+MQTT_HOST="localhost"
+
+echo "=== Result Pattern Error Test ==="
+
+# Trigger deliberate errors to test error handling
+echo "1. Testing invalid command handling..."
+mosquitto_pub -h $MQTT_HOST -t "rako/room/999/channel/999/set" -m '{"invalid": "command"}'
+
+echo "2. Testing network error handling..."
+# This should trigger Result.error() for network failures
+mosquitto_pub -h $MQTT_HOST -t "rako/room/1/channel/1/set" -m '{"state": "ON"}' 
+
+# Monitor logs for Result pattern usage
+echo "3. Monitoring Result pattern logs..."
+timeout 10s docker logs addon_rako_mqtt_bridge -f | grep -i result
+```
+
+**Solutions for Result Pattern Issues**:
+
+1. **Structured Error Logging Enabled** (v0.3.0+):
+   ```yaml
+   # Configuration enables structured logging
+   debug: true
+   structured_logging: true  # New feature
+   log_context: true        # Context-aware errors
+   ```
+
+2. **Result Pattern Implementation**:
+   ```bash
+   # Check Result pattern implementation in logs
+   docker logs addon_rako_mqtt_bridge | grep "Result.ok\|Result.error"
+   
+   # Monitor error recovery mechanisms  
+   docker logs addon_rako_mqtt_bridge | grep -i "recovery\|fallback\|retry"
+   ```
+
 #### Issue: UDP Message Debugging
 
 **Symptoms**:
@@ -898,68 +957,67 @@ echo "=== Memory Diagnostic Setup Complete ==="
 - "Unhandled UDP message" entries in logs  
 - Missing support for specific Rako command types
 
-**UDP Message Analysis**:
+**UDP Message Analysis** (Enhanced with Structured Logging):
 ```bash
-# Enable detailed UDP logging (requires debug mode)
-# In add-on configuration:
+# Enable detailed UDP logging with structured output
 debug: true
+structured_logging: true
 
-# Monitor all UDP messages received
-docker logs addon_rako_mqtt_bridge -f | grep -i "UDP\|byte_list\|unhandled"
+# Monitor all UDP messages with context
+docker logs addon_rako_mqtt_bridge -f | grep -E "UDP.*context|socket_utils|byte_list"
 
-# Filter for specific message types
-docker logs addon_rako_mqtt_bridge | grep "Command.*FADE"
-docker logs addon_rako_mqtt_bridge | grep "Command.*STOP"
-docker logs addon_rako_mqtt_bridge | grep "Command.*BUTTON_PRESS"
+# Filter for specific message types with structured data
+docker logs addon_rako_mqtt_bridge | grep -E "Command.*FADE.*context"
+docker logs addon_rako_mqtt_bridge | grep -E "Command.*STOP.*room"
 ```
 
-**Common UDP Message Issues**:
+**Common UDP Message Issues** (Updated for v0.3.0):
 
-1. **Checksum Validation Failures** (v0.3.1):
+1. **Resource Management with Context Managers**:
    ```bash
-   # Current status: Checksum validation is temporarily disabled
-   docker logs addon_rako_mqtt_bridge | grep -i checksum
+   # Check socket resource cleanup (new in v0.3.0)
+   docker logs addon_rako_mqtt_bridge | grep -i "socket.*cleanup\|udp_socket.*closed"
    
-   # Expected log: "Checksum validation disabled - message data: [...]"
+   # Monitor connection pooling efficiency
+   docker logs addon_rako_mqtt_bridge | grep -i "connection.*pool\|http.*reuse"
    ```
 
-2. **Unknown Command Types**:
+2. **Smart Channel Management**:
    ```bash
-   # Check for unsupported command types
-   docker logs addon_rako_mqtt_bridge | grep "Unhandled.*command type"
+   # Check Channel 0 deduplication (new in v0.3.0)
+   docker logs addon_rako_mqtt_bridge | grep -i "channel.*manager\|duplicate.*prevented"
    
-   # Decode command bytes manually:
-   # Byte 5 in UDP message is command type
-   # 0x32 = FADE, 0x0F = STOP, 0x33 = BUTTON_PRESS, 0xFF = STATUS_UPDATE
+   # Monitor intelligent MQTT publishing
+   docker logs addon_rako_mqtt_bridge | grep -E "smart.*publish|channel.*aggregation"
    ```
 
-3. **Message Format Issues**:
+3. **HTTP Client Optimization**:
    ```bash
-   # Check message length validation
-   docker logs addon_rako_mqtt_bridge | grep "Message length mismatch"
+   # Check single request optimization (new in v0.3.0)
+   docker logs addon_rako_mqtt_bridge | grep -i "http.*client\|xml.*cache\|discovery.*4.*seconds"
    
-   # Check for invalid message types (non-'S' messages)
-   docker logs addon_rako_mqtt_bridge | grep "Unsupported UDP message type"
+   # Monitor connection pooling effectiveness
+   docker logs addon_rako_mqtt_bridge | grep -E "connection.*pool|http.*performance"
    ```
 
-**UDP Debugging Solutions**:
+**Enhanced UDP Debugging Solutions**:
 
-1. **Enable Verbose UDP Logging**:
+1. **Structured Error Context** (v0.3.0+):
    ```yaml
-   # Add-on configuration
+   # New configuration options for enhanced debugging
    debug: true
-   log_level: "DEBUG"
-   verbose_udp: true  # If available
+   structured_logging: true
+   error_context: true
+   performance_monitoring: true
    ```
 
-2. **Protocol Analysis**:
+2. **Resource Management Monitoring**:
    ```bash
-   # Capture raw UDP packets for analysis
-   sudo tcpdump -i any -X udp port 9761
+   # Monitor socket resource usage with context managers
+   docker logs addon_rako_mqtt_bridge | grep -E "socket_utils.*enter|socket_utils.*exit"
    
-   # Example FADE command analysis:
-   # [83, 9, 0, 74, 0, 50, 128, 0, 0, 0, 4] = 
-   # S(0x53) + 9 bytes follow + Room 74 + Channel 0 + FADE(0x32=50) + brightness 128
+   # Check HTTP connection pooling performance
+   docker logs addon_rako_mqtt_bridge | grep -E "http.*pool.*size|connection.*reused"
    ```
 
 ## Advanced Troubleshooting

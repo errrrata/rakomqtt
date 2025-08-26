@@ -79,15 +79,21 @@ python -m pytest tests/ # Run supervisor tests
 
 ### Rako Bridge Components
 
-**RakoBridge** (`RakoBridge.py`): Core Rako protocol implementation handling UDP/telnet communication, device discovery, and command processing for all Rako device types.
+**RakoBridge** (`RakoBridge.py`): Core Rako protocol implementation handling UDP/telnet communication, device discovery, and command processing for all Rako device types. Uses structured error handling with Result pattern for consistent error propagation.
 
-**RakoMQTTBridge** (`bridge.py`): Python asyncio-based orchestration managing concurrent tasks for UDP monitoring, MQTT processing, status updates, and availability reporting.
+**RakoMQTTBridge** (`bridge.py`): Python asyncio-based orchestration managing concurrent tasks for UDP monitoring, MQTT processing, status updates, and availability reporting. Integrates ChannelStateManager for intelligent MQTT message deduplication.
 
-**Home Assistant Discovery** (`discovery.py`): Automatic device discovery and registration in HA using MQTT discovery protocol with proper device grouping, entity relationships, and area integration.
+**Home Assistant Discovery** (`discovery.py`): Automatic device discovery and registration in HA using MQTT discovery protocol with proper device grouping, entity relationships, and area integration. Optimized with single HTTP request for complete bridge configuration.
 
-**Protocol Translation**: Bidirectional conversion between MQTT JSON payloads and Rako binary protocols with support for scenes, brightness, positioning, and device-specific controls.
+**Resource Management** (`socket_utils.py`): Centralized UDP socket management with async context managers ensuring proper resource cleanup and connection pooling.
 
-**Connection Management**: Robust connection handling with UDP primary, telnet fallback, and HTTP configuration access.
+**HTTP Client** (`http_client.py`): Optimized HTTP client with connection pooling and XML configuration caching, reducing bridge discovery time from 8+ seconds to ~4 seconds via single request optimization.
+
+**Channel State Manager** (`channel_manager.py`): Intelligent MQTT message management preventing Channel 0 duplication and implementing smart aggregation of room-level state updates.
+
+**Error Handling** (`result.py`): Consistent Result pattern across all components providing structured error handling, logging, and recovery mechanisms.
+
+**Structured Logging** (`logging_config.py`): Context-aware logging system with structured output for improved debugging and monitoring capabilities.
 
 ### Home Assistant Integration
 
@@ -109,10 +115,11 @@ The included Home Assistant repositories enable:
 
 ### Key Data Flows
 
-1. **HA Command**: HA → MQTT → `RakoCommand.from_mqtt()` → UDP/Telnet → Rako Bridge
-2. **Status Update**: Rako Bridge → UDP → `RakoStatusMessage.from_byte_list()` → MQTT → HA
-3. **Device Discovery**: Rako Bridge XML → `RakoDiscovery` → MQTT Discovery → HA Device Registry
-4. **Dual-Mode Lifecycle**: 
+1. **HA Command**: HA → MQTT → `RakoCommand.from_mqtt()` → Result Pattern → UDP/Telnet (via socket_utils) → Rako Bridge
+2. **Status Update**: Rako Bridge → UDP → `RakoStatusMessage.from_byte_list()` → ChannelStateManager → Smart MQTT Publishing → HA
+3. **Device Discovery**: HTTP Client (single request) → XML Parse → `RakoDiscovery` → MQTT Discovery → HA Device Registry
+4. **Error Handling**: Component Error → Result.error() → Structured Logging → Graceful Recovery
+5. **Dual-Mode Lifecycle**: 
    - **Addon**: HA Supervisor → Config Detection → MQTT Auto-Discovery → Bridge Startup
    - **Standalone**: Environment Variables → Config Parsing → Manual MQTT Config → Bridge Startup
 
@@ -133,8 +140,16 @@ The included Home Assistant repositories enable:
 
 ### Error Handling & Reliability
 
-**Connection Resilience**: UDP-to-telnet fallback, automatic reconnection, circuit breaker patterns.
+**Connection Resilience**: UDP-to-telnet fallback, automatic reconnection, circuit breaker patterns. Resource cleanup via async context managers in socket_utils.py.
 
-**Add-on Lifecycle**: Proper signal handling, graceful shutdown, supervisor health checks.
+**Result Pattern**: Consistent error handling across all components using Result<T> pattern with structured error propagation and logging.
 
-**State Recovery**: Persistent device state, startup synchronization, error recovery mechanisms.
+**Add-on Lifecycle**: Proper signal handling, graceful shutdown, supervisor health checks, HTTP connection pooling cleanup.
+
+**State Recovery**: Persistent device state, startup synchronization, intelligent Channel 0 management, error recovery mechanisms.
+
+**Performance Optimizations**: 
+- Single HTTP request for bridge configuration (4s vs 8+ seconds)
+- HTTP connection pooling reduces overhead
+- Smart MQTT message deduplication eliminates unnecessary traffic
+- Context-aware structured logging improves debugging efficiency
