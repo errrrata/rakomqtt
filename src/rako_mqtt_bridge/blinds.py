@@ -23,6 +23,8 @@ SCENE_STOP = 3
 SCENE_CLOSE = 4
 # Time the module needs between switching off one direction and starting the other
 CHANGEOVER_SECONDS = 1.0
+# Rako's default time before a module switches its motor off
+MOTOR_TIMEOUT = 60.0
 
 Publish = Callable[[str, str], Awaitable[None]]
 Send = Callable[[RakoCommand], Awaitable[bool]]
@@ -39,6 +41,7 @@ class Blind:
     # Direction the motor is switched to, None if unknown. It stays on after the
     # blind reaches the end, until a stop or the module's own timeout
     powered: Optional[int] = None
+    powered_since: float = 0.0
     updates: Optional[asyncio.Task[None]] = None
     move: Optional[asyncio.Task[None]] = None
     move_direction: int = 0  # What the move above last asked for
@@ -48,6 +51,11 @@ class Blind:
             return None
         travelled = self.direction * (time.monotonic() - self.moving_since) / self.travel_time * 100
         return min(100.0, max(0.0, self.position + travelled))
+
+    def only_switches_off(self, direction: int) -> bool:
+        """Whether a fade this way stops the motor instead of reversing it."""
+        on = self.direction != 0 or time.monotonic() - self.powered_since < MOTOR_TIMEOUT
+        return self.powered == -direction and on
 
     def seconds_to_end(self) -> float:
         position = self.current()
@@ -126,10 +134,12 @@ class BlindController:
         else:
             return  # Releasing a fade button does not stop these motors
         for blind in self._targets(room_id, channel_id):
-            if direction != blind.move_direction:
+            new = 0 if cover and blind.only_switches_off(direction) else direction
+            if new != blind.move_direction:
                 self._cancel_move(blind)
-            blind.powered = direction
-            await self._set_direction(blind, direction)
+            blind.powered = new
+            blind.powered_since = time.monotonic()
+            await self._set_direction(blind, new)
 
     async def open(self, room_id: int, channel_id: int) -> None:
         await self._run(room_id, channel_id, UP)

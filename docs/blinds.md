@@ -13,7 +13,7 @@ This applies to rooms whose type in Rasoft is Blinds or Curtain. Channels set to
 
 - `STOP` means "fade button released". It does not stop the motor, but without it Rako ignores the next open or close (observed November 2025).
 - **Scene 3 is Rako's default stop scene for blind modules.** Tested in December 2026: it stopped a moving blind with a 23 second travel after 6 seconds. An installer can change this setting.
-- A blind stays powered in one direction after it reaches the end, for about a minute by default. In that time the opposite command only switches it off, and the blind does not move. Rako calls this "Stop on Changeover"; seen on a real blind in December 2026. So when the direction changes, scene 3 is sent first, followed by a one second pause.
+- A blind stays powered in one direction after it reaches the end, for about a minute by default. In that time the opposite command only switches it off, and the blind does not move. Rako calls this "Stop on Changeover"; seen on a real blind in December 2026. Wall switches behave the same way: up, then down, stops the blind, and a second press of down moves it. The estimate follows this, and assumes the default one minute for a blind that has reached the end. So when Home Assistant changes the direction, scene 3 is sent first, followed by a one second pause.
 - A move sent straight after scene 3 works without a pause when the blind was already stopped (tested December 2026).
 - For a timed move in Home Assistant, use `cover.set_cover_position` instead of open, delay, stop. The pause before a direction change would shorten the delay.
 - Versions before December 2026 sent the opposite direction as Stop, which could make a blind move by itself.
