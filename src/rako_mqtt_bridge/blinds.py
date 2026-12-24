@@ -38,6 +38,7 @@ class Blind:
     position: Optional[float] = None  # 0 closed, 100 open, None unknown
     direction: int = 0
     moving_since: float = 0.0
+    starting: int = 0  # Direction asked for, until Rako confirms it
     # Direction the motor is switched to, None if unknown. It stays on after the
     # blind reaches the end, until a stop or the module's own timeout
     powered: Optional[int] = None
@@ -66,8 +67,8 @@ class Blind:
 
     def payload(self) -> dict[str, str | int]:
         position = self.current()
-        if self.direction:
-            state = "opening" if self.direction == UP else "closing"
+        if direction := self.starting or self.direction:
+            state = "opening" if direction == UP else "closing"
         else:
             state = "closed" if position is not None and round(position) == 0 else "open"
         return {"cover": state} if position is None else {"cover": state, "position": round(position)}
@@ -138,7 +139,7 @@ class BlindController:
         for blind in self._targets(room_id, channel_id):
             new = 0 if cover and blind.only_switches_off(direction) else direction
             if new != blind.move_direction:
-                self._cancel_move(blind)
+                await self._abort(blind)
             blind.powered = new
             blind.powered_since = time.monotonic()
             await self._set_direction(blind, new)
@@ -151,7 +152,7 @@ class BlindController:
 
     async def stop(self, room_id: int, channel_id: int) -> None:
         for blind in self._targets(room_id, channel_id):
-            self._cancel_move(blind)
+            await self._abort(blind)
         await self._send_stop(room_id, channel_id)
 
     async def set_position(self, room_id: int, channel_id: int, position: int) -> None:
@@ -160,12 +161,18 @@ class BlindController:
             return
         for blind in self._targets(room_id, channel_id):
             self._cancel_move(blind)
+            current = blind.current()
+            up = position >= 50 if current is None else position > current
+            await self._show_starting(blind, UP if up else DOWN)
             blind.move = asyncio.create_task(self._move_to(blind, position))
 
     async def _run(self, room_id: int, channel_id: int, direction: int) -> None:
         blinds = self._targets(room_id, channel_id)
+        if all(blind.starting == direction for blind in blinds):
+            return  # Pressed again before the blind started
         for blind in blinds:
             self._cancel_move(blind)
+            await self._show_starting(blind, direction)
         # In the background, so that other blinds do not wait for the pause
         move = asyncio.create_task(self._send_fade(room_id, channel_id, direction))
         for blind in blinds:
@@ -195,6 +202,14 @@ class BlindController:
     async def _press(self, room_id: int, channel_id: int, direction: int) -> bool:
         command = RakoCommandType.FADE_UP if direction == UP else RakoCommandType.FADE_DOWN
         sent = await self._send(RakoCommand(room_id, channel_id, command=command))
+        for blind in self._targets(room_id, channel_id):
+            blind.starting = 0
+            if sent:
+                blind.powered = direction
+                blind.powered_since = time.monotonic()
+                await self._set_direction(blind, direction)
+            else:
+                await self._report(blind)
         # Rako ignores the next fade unless this one is released
         await self._send(RakoCommand(room_id, channel_id, command=RakoCommandType.STOP))
         return sent
@@ -206,22 +221,35 @@ class BlindController:
             direction = UP if target >= 50 else DOWN
             if not await self._send_fade(blind.room_id, blind.channel_id, direction):
                 return
-            await self._set_direction(blind, direction)
             await asyncio.sleep(blind.travel_time + 1)
             position = 100.0 if direction == UP else 0.0
         if round(position) != target:
             direction = UP if target > position else DOWN
             if not await self._send_fade(blind.room_id, blind.channel_id, direction):
                 return
-            await self._set_direction(blind, direction)
             position = blind.current()
             if position is not None:
                 await asyncio.sleep(max(0.0, (target - position) * direction / 100 * blind.travel_time))
+        elif blind.starting:
+            blind.starting = 0
+            await self._report(blind)
         blind.move = None  # Rako's reply to our own stop must not cancel this
         await self._send_stop(blind.room_id, blind.channel_id)
 
+    async def _show_starting(self, blind: Blind, direction: int) -> None:
+        """Home Assistant shows the end position after a press unless told otherwise."""
+        blind.starting = direction
+        await self._report(blind)
+
+    async def _abort(self, blind: Blind) -> None:
+        starting = blind.starting
+        self._cancel_move(blind)
+        if starting:
+            await self._report(blind)
+
     @staticmethod
     def _cancel_move(blind: Blind) -> None:
+        blind.starting = 0
         if blind.move:
             blind.move.cancel()
             blind.move = None

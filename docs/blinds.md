@@ -37,7 +37,7 @@ The key is `room/channel`, the value is seconds from fully open to fully closed.
 
 A room is closed only when all its blinds are. Its position is their average.
 
-Home Assistant shows the entities as *assumed state*, which keeps both the open and close buttons enabled even if the estimate is wrong. It also shows the target straight after a command, and the estimate about a second later.
+Home Assistant shows the entities as *assumed state*, which keeps both the open and close buttons enabled even if the estimate is wrong. A press shows as opening or closing at once, although a blind that changes direction starts more than a second later. Pressing again in that time does nothing.
 
 ## History
 
