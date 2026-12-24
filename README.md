@@ -1,248 +1,54 @@
-# Rako MQTT Bridge Documentation
+# Rako MQTT Bridge
 
-## Overview
-The Rako MQTT Bridge provides integration between Rako lighting systems and MQTT-based home automation systems like Home Assistant. It supports all Rako bridge features including extended room ranges, scene control, and various device types.
+Connects a Rako lighting bridge to Home Assistant over MQTT. Rooms and channels appear in Home Assistant automatically, and changes made at wall panels or in the Rako app are reported back.
 
-## Features
+It runs as a single Docker container next to your MQTT broker.
 
-### Core Features
-- Auto-discovery of Rako bridge devices
-- Support for all Rako device types
-- Scene control with named scenes
-- Extended room and channel range support
-- Configurable fade rates
-- Automatic Home Assistant device discovery
-- Real-time status monitoring
-- Multiple communication methods (UDP + Telnet fallback)
+## What works
 
-### Device Support Matrix
+| Feature | Status |
+|---|---|
+| Lights: on, off, brightness | Works |
+| Switches: on, off | Works |
+| Updates from wall panels and the Rako app | Works |
+| Blinds: open, close, stop | Works |
+| Blinds: position | Estimated from travel time, see [Blinds](docs/blinds.md) |
+| Rako scenes over MQTT | Works |
+| Reconnecting after an MQTT broker restart | Works |
+| Home Assistant add-on | Passes the tests, not yet installed on a real system |
 
-| Rako Type | Home Assistant Entity | Capabilities | Features |
-|-----------|---------------------|--------------|----------|
-| Lights    | Light              | Brightness, Scenes | Full dimming control, Scene selection |
-| Slider    | Light              | Brightness, Scenes | Smooth dimming, Multiple scenes |
-| Switch    | Switch             | On/Off | Binary control |
-| Blinds    | Cover              | Position, Commands | Open, Close, Stop, Position control |
-| LED Strip | Light              | Brightness | Dimming control |
-| Curtains  | Cover              | Position, Commands | Open, Close, Stop, Position control |
-| Default   | Light              | Brightness, Scenes | Standard light control |
+Read [Known issues](docs/known-issues.md) before relying on it.
 
-### Room Range Support
-- Standard rooms: 1-255
-- Extended range: 256-1019
-- Reserved range: 1020-1023
-- Whole house control: Room 0
+## Requirements
 
-### Channel Support
-- Standard range: 1-15
-- Extended range: 16-255
-- All channels: Channel 0
+- A Rako bridge with its configuration uploaded from Rasoft. Tested with a WA-Bridge on firmware 2.5.0.
+- An MQTT broker, and the Home Assistant MQTT integration connected to it.
+- Docker with Compose, on the same network as the Rako bridge.
 
-## Installation
+## Quick start
 
-### Prerequisites
-- Home Assistant installation
-- MQTT broker (like Mosquitto)
-- Network access to Rako bridge
-
-### Docker Installation
 ```bash
-docker-compose up -d
-```
-
-### Home Assistant Add-on Installation
-1. Add repository to Home Assistant
-2. Install the add-on
-3. Configure required settings
-4. Start the add-on
-
-## Configuration
-
-### Configuration Options
-```yaml
-rako_bridge_host: ""  # Optional, will auto-discover if empty
-mqtt_host: "core-mosquitto"
-mqtt_user: ""
-mqtt_password: ""
-debug: false
-default_fade_rate: "medium"  # Options below
-```
-
-### Fade Rate Options
-- `instant`: No fade
-- `fast`: ~2 seconds
-- `medium`: ~4 seconds
-- `slow`: ~8 seconds
-- `very_slow`: ~16 seconds
-- `extra_slow`: ~32 seconds
-
-## MQTT Protocol
-
-### Topics Structure
-
-#### Command Topics
-- Room Control: `rako/room/{room_id}/set`
-- Channel Control: `rako/room/{room_id}/channel/{channel_id}/set`
-- Cover Commands: `rako/room/{room_id}/channel/{channel_id}/command`
-
-#### State Topics
-- Room State: `rako/room/{room_id}/state`
-- Channel State: `rako/room/{room_id}/channel/{channel_id}/state`
-- Bridge Status: `rako/bridge/status`
-
-### Payload Formats
-
-#### Light/Switch Control
-```json
-{
-  "state": "ON",
-  "brightness": 255,
-  "transition": 2
-}
-```
-
-#### Scene Control
-```json
-{
-  "scene": 1,
-  "transition": 2
-}
-```
-
-#### Cover Control
-```json
-{
-  "command": "OPEN"  // OPEN, CLOSE, or STOP
-}
-```
-
-#### Level Control
-```json
-{
-  "brightness": 128,  // 0-255
-  "transition": 2     // seconds
-}
-```
-
-### Scene Configuration
-Scenes are defined in the Rako bridge configuration and automatically discovered. Scene mapping:
-- Scene 0: Off
-- Scene 1-16: Standard scenes
-- Scene 17+: Reserved for future use
-
-## Device Discovery
-
-### Home Assistant Integration
-The bridge automatically provides MQTT discovery information to Home Assistant, creating:
-- Light entities for dimmable lights
-- Switch entities for non-dimming devices
-- Cover entities for blinds/curtains
-- Scene entities for room scenes
-
-### Device Configuration
-Device configuration is read from the bridge's XML configuration file, which includes:
-- Room names and types
-- Channel configuration
-- Scene names
-- Level patterns
-- Device types
-
-## Technical Details
-
-### Communication Methods
-
-#### Primary: UDP
-- Port: 9761
-- Bidirectional communication
-- Status updates via UDP broadcast
-- Command format documented in Rako protocol specification
-
-#### Fallback: Telnet
-- Port: 9761
-- Used when UDP fails
-- Simple text-based protocol
-- Automatic fallback handling
-
-### Error Handling
-1. Automatic retry mechanism
-2. Communication method fallback
-3. Reconnection handling
-4. Error logging and reporting
-
-### Bridge Status Monitoring
-- Regular availability checks
-- Automatic offline detection
-- Status reporting via MQTT
-- Health check endpoints
-
-## Troubleshooting
-
-### Debug Mode
-Enable debug logging in configuration:
-```yaml
-debug: true
-```
-
-### Common Issues
-
-#### Bridge Not Found
-- Check network connectivity
-- Verify bridge IP address
-- Ensure bridge is powered and online
-- Check network ports (9761) are open
-
-#### MQTT Connection Issues
-- Verify MQTT broker address
-- Check credentials
-- Ensure MQTT broker is running
-- Verify network connectivity
-
-#### Device Control Issues
-- Check room and channel IDs
-- Verify device type configuration
-- Review MQTT payload format
-- Enable debug logging for detailed information
-
-### Logging
-- Location: Container logs
-- Format: JSON structured logging
-- Levels: DEBUG, INFO, WARNING, ERROR
-- Rotation: 10MB files, 3 backups
-
-## Development
-
-### Building from Source
-```bash
-git clone https://github.com/yourusername/rakomqtt
+git clone https://github.com/errrrata/rakomqtt.git
 cd rakomqtt
-docker build -t rakomqtt .
+cp .env.example .env      # then edit it
+docker compose up -d --build
+docker compose logs -f
 ```
 
-### Testing
-```bash
-pip install -r requirements.txt
-pytest
-```
+To add it to a compose file you already have, copy the snippet in [Installation](docs/installation.md#add-it-to-an-existing-compose-file).
 
-### Contributing
-1. Fork the repository
-2. Create a feature branch
-3. Make changes
-4. Add tests
-5. Create pull request
+## Documentation
 
-## Support
+- [Installation and configuration](docs/installation.md)
+- [Using it with Home Assistant](docs/home-assistant.md)
+- [Blinds and curtains](docs/blinds.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Known issues](docs/known-issues.md)
+- [MQTT topics and payloads](docs/mqtt.md)
+- [Rako protocol](docs/protocol.md)
+- [Architecture and development](docs/development.md)
+- [Official Rako documents](docs/vendor/README.md)
 
-### Getting Help
-- GitHub Issues
-- Documentation Wiki
-- Community Forums
+## Credits
 
-### Reporting Issues
-- Use GitHub issue tracker
-- Include debug logs
-- Provide configuration
-- Describe steps to reproduce
-
-## License
-MIT License - See LICENSE file for details
+Derived from [marengaz/rakomqtt](https://github.com/marengaz/rakomqtt). Not affiliated with Rako Controls.

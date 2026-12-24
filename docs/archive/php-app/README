@@ -1,0 +1,255 @@
+# Rako MQTT Bridge - Home Assistant Add-on
+
+A comprehensive Home Assistant Add-on that seamlessly integrates Rako lighting systems with Home Assistant through MQTT, providing automatic device discovery and native HA integration.
+
+## Features
+
+### Home Assistant Integration
+- **Native Add-on**: Install directly through Home Assistant Add-on Store
+- **Automatic Configuration**: Auto-detects Home Assistant MQTT service
+- **Device Discovery**: All Rako devices automatically appear in Home Assistant
+- **Multi-Architecture**: Supports amd64, aarch64, armhf, armv7, i386 platforms
+- **Supervisor Integration**: Full Home Assistant Supervisor lifecycle management
+
+### Rako System Support
+- **Real-time Communication**: Bidirectional sync with Rako lighting bridge
+- **Complete Device Support**: All Rako device types (lights, switches, blinds, curtains, sliders)
+- **Scene Management**: Full scene control with named scenes and custom fade rates
+- **Extended Ranges**: Supports rooms 1-1023 and channels 1-255
+- **Robust Protocol**: UDP primary with telnet fallback for reliability
+
+## Prerequisites
+
+- **Home Assistant**: OS, Supervised, Container, or Core installation
+- **MQTT Integration**: Home Assistant MQTT integration configured
+- **Rako Bridge**: Operational Rako lighting bridge on same network
+- **Network Connectivity**: Home Assistant must reach Rako bridge via UDP
+
+## Installation
+
+### Home Assistant Add-on Store (Recommended)
+
+1. **Add Repository**:
+   - Navigate to Settings → Add-ons → Add-on Store
+   - Click ⋮ menu → Repositories
+   - Add: `https://github.com/yourusername/rakomqtt`
+
+2. **Install Add-on**:
+   - Find "Rako MQTT Bridge" in store
+   - Click Install and wait for completion
+
+3. **Configure Add-on**:
+   ```yaml
+   rako_bridge_host: ""  # Auto-discovers if empty
+   mqtt_host: "core-mosquitto"  # Auto-configured
+   mqtt_user: ""  # Auto-configured 
+   mqtt_password: ""  # Auto-configured
+   debug: false
+   default_fade_rate: "medium"
+   ```
+
+4. **Start Add-on**:
+   - Enable "Start on boot" (recommended)
+   - Click Start
+   - Monitor logs for successful startup
+
+### Development/Testing Only
+```bash
+# For developers only - not for production use
+docker-compose up -d
+```
+
+## Configuration
+
+### Add-on Configuration
+
+Configuration is managed through Home Assistant's add-on interface:
+
+#### Basic Settings
+- **Rako Bridge Host**: Leave empty for auto-discovery, or specify IP address
+- **Debug Logging**: Enable for troubleshooting (increases log verbosity)
+- **Default Fade Rate**: Choose transition speed (instant, fast, medium, slow, very_slow, extra_slow)
+
+#### MQTT Settings
+- **Auto-Configuration**: Add-on automatically detects Home Assistant MQTT service
+- **Manual Override**: Only needed for external MQTT brokers
+- **Topic Structure**: Uses standard `rako/room/{id}/channel/{id}` format
+
+### Device Discovery
+
+The add-on automatically:
+1. **Discovers Rako Bridge**: Broadcasts UDP to find bridge on network
+2. **Reads Configuration**: Downloads XML config from bridge
+3. **Creates HA Entities**: Registers all devices with Home Assistant
+4. **Starts Monitoring**: Begins real-time state synchronization
+
+### Network Requirements
+- **Same Network**: Home Assistant and Rako bridge must be on same network
+- **UDP Port 9761**: Used for bridge communication and discovery
+- **Host Network**: Add-on uses host networking for UDP broadcast
+
+## Development Setup
+
+This repository includes full Home Assistant development environment:
+
+### Add-on Development
+```bash
+# Set up Python environment
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+# Run tests
+pytest -v
+pytest --cov
+
+# Code quality
+black .
+pylint rako_mqtt_bridge/
+mypy rako_mqtt_bridge/
+```
+
+### Home Assistant Development
+```bash
+# Core development (in home-assistant/core/)
+cd home-assistant/core
+python -m script.setup
+python -m pytest tests/
+
+# Frontend development (in home-assistant/frontend/)
+cd home-assistant/frontend  
+script/setup
+script/develop
+
+# Supervisor development (in home-assistant/supervisor/)
+cd home-assistant/supervisor
+pip install -e .
+python -m pytest tests/
+```
+
+## Usage in Home Assistant
+
+### Device Control
+
+Once installed, Rako devices appear automatically in Home Assistant:
+
+#### In Lovelace/Dashboard
+- **Light Cards**: Control brightness, scenes for dimmable lights
+- **Switch Cards**: On/off control for switches  
+- **Cover Cards**: Open/close/stop for blinds and curtains
+- **Area Cards**: Organize by room for easy control
+
+#### In Automations
+```yaml
+# Example: Turn on living room lights at sunset
+automation:
+  - alias: "Living room lights on at sunset"
+    trigger:
+      platform: sun
+      event: sunset
+    action:
+      service: light.turn_on
+      target:
+        entity_id: light.rako_living_room_all
+      data:
+        brightness: 200
+        transition: 3
+```
+
+#### Voice Control
+```yaml
+# Works with HA voice assistants
+"Turn on the living room lights"
+"Set bedroom lights to 50%"
+"Activate scene 2 in the kitchen"
+```
+
+### MQTT API (Advanced)
+
+Direct MQTT control for advanced users:
+
+#### Topics
+- `rako/room/{room_id}/channel/{channel_id}/set` - Control devices
+- `rako/room/{room_id}/channel/{channel_id}/state` - Device states
+- `homeassistant/light/rako_{room}_{channel}/config` - HA discovery
+
+#### Payloads
+```json
+// Control light
+{"state": "ON", "brightness": 255, "transition": 2}
+
+// Activate scene  
+{"scene": 1, "transition": 3}
+
+// Cover control
+{"command": "OPEN"}
+```
+
+## Monitoring
+
+The application includes comprehensive monitoring:
+
+1. Prometheus metrics available at `http://localhost:9100/metrics`
+2. Grafana dashboards for:
+   - Device status and metrics
+   - Bridge performance
+   - System resources
+   - Command history
+
+## Docker Deployment
+
+The included Docker setup provides:
+
+1. Application container
+2. MQTT broker (Eclipse Mosquitto)
+3. Prometheus for metrics
+4. Grafana for visualization
+
+Scale with Docker Compose:
+```bash
+docker-compose up -d --scale app=2
+```
+
+## Home Assistant Integration
+
+Add to your Home Assistant configuration:
+
+```yaml
+mqtt:
+  broker: localhost
+  discovery: true
+  discovery_prefix: homeassistant
+```
+
+Devices will be automatically discovered and added to Home Assistant.
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Write/update tests
+5. Submit a pull request
+
+## Troubleshooting
+
+Common issues and solutions:
+
+1. Connection Issues
+   - Verify Rako bridge IP and port
+   - Check network connectivity
+   - Verify no firewall blocking
+
+2. MQTT Problems
+   - Check broker connectivity
+   - Verify credentials
+   - Check topic permissions
+
+3. Performance Issues
+   - Adjust discovery interval
+   - Check system resources
+   - Review logs in Grafana
+
+## License
+
+This project is licensed under the MIT License - see the LICENSE file for details.

@@ -1,30 +1,15 @@
-ARG BUILD_FROM
-FROM $BUILD_FROM
+FROM python:3.12-slim AS base
+WORKDIR /rakomqtt
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-WORKDIR /usr/src/app
+# Tests: docker build --target test -t rakomqtt:test .
+FROM base AS test
+COPY requirements-dev.txt .
+RUN pip install --no-cache-dir -r requirements-dev.txt
 
-RUN \
-    apk add --no-cache \
-    python3 \
-    py3-pip \
-    gcc \
-    musl-dev \
-    linux-headers \
-    curl
-
-COPY requirements.txt /usr/src/app/
-COPY run.sh /usr/src/app/
-COPY rako_mqtt_bridge /usr/src/app/rako_mqtt_bridge/
-
-RUN \
-    python3 -m venv /usr/src/app && \
-    . /usr/src/app/bin/activate && \
-    pip install --no-cache-dir -r /usr/src/app/requirements.txt
-
-#RUN pip3 install --no-cache-dir -r requirements.txt
-
-
-# Copy data for add-on
-RUN chmod a+x /usr/src/app/run.sh
-
-CMD [ "/usr/src/app/run.sh" ]
+FROM base
+COPY src/ .
+HEALTHCHECK --interval=60s --timeout=5s --start-period=60s \
+  CMD ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.stat('/tmp/rakomqtt-alive').st_mtime > 150)"]
+CMD [ "python", "-u", "main.py" ]

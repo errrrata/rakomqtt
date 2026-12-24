@@ -1,0 +1,642 @@
+import logging
+from enum import Enum
+from typing import Optional, Tuple, Dict, Any, List, Final
+from dataclasses import dataclass
+from functools import lru_cache
+import asyncio
+
+from rako_mqtt_bridge.model import mqtt_payload_schema
+from rako_mqtt_bridge.socket_utils import broadcast_discover, udp_query
+
+_LOGGER = logging.getLogger(__name__)
+DEFAULT_TIMEOUT: Final[int] = 5
+COMMAND_TIMEOUT: Final[int] = 2
+COMMAND_ATTEMPTS: Final[int] = 3
+
+class RakoCommandType(Enum):
+    """Rako bridge command types.
+    
+    As documented in the Rako RS232 Command Summary:
+    0x00-0x0F: Basic commands
+    0x2D-0x34: Extended commands
+    0xFF: Status update (special command)
+    """
+    OFF = 0x00
+    FADE_UP = 0x01
+    FADE_DOWN = 0x02
+    SC1_LEGACY = 0x03
+    SC2_LEGACY = 0x04
+    SC3_LEGACY = 0x05
+    SC4_LEGACY = 0x06
+    IDENT = 0x08
+    LEVEL_SET_LEGACY = 0x0C
+    STORE = 0x0D
+    STOP = 0x0F
+
+    # Extended commands
+    CUSTOM_232 = 0x2D  # Trigger custom string
+    HOLIDAY = 0x2F     # Holiday mode control
+    SET_SCENE = 0x31   # Set specific scene
+    FADE = 0x32        # Fade control
+    BUTTON_PRESS = 0x33  # Button press event
+    SET_LEVEL = 0x34   # Set specific level
+    
+    # Special commands
+    STATUS_UPDATE = 0xFF  # Status update message
+
+    @classmethod
+    def from_byte(cls, byte_value: int) -> 'RakoCommandType':
+        """Convert a byte value to RakoCommandType."""
+        try:
+            return cls(byte_value)
+        except ValueError:
+            if byte_value == 0xFF:
+                _LOGGER.debug("Command type 0xFF recognized as STATUS_UPDATE")
+                return cls.STATUS_UPDATE
+            else:
+                _LOGGER.warning(f"Unknown command type: 0x{byte_value:02x}, treating as BUTTON_PRESS")
+                return cls.BUTTON_PRESS
+
+HOLIDAY_MODE_FLAGS: Final[Dict[str, int]] = {
+    'STOP_PLAYBACK': 0x00,
+    'START_PLAYBACK': 0x01,
+    'START_RECORD': 0x02,
+    'STOP_RECORD': 0x03
+}
+
+# The only documented flag for scenes and levels. Other values make Rako report a
+# level twice, seconds apart
+USE_DEFAULT_RATE: Final[int] = 0x01
+
+SCENE_NUMBER_TO_COMMAND: Final[Dict[int, RakoCommandType]] = {
+    1: RakoCommandType.SC1_LEGACY,
+    2: RakoCommandType.SC2_LEGACY,
+    3: RakoCommandType.SC3_LEGACY,
+    4: RakoCommandType.SC4_LEGACY,
+    0: RakoCommandType.OFF
+}
+
+SCENE_COMMAND_TO_NUMBER: Final[Dict[RakoCommandType, int]] = {
+    v: k for k, v in SCENE_NUMBER_TO_COMMAND.items()
+}
+
+class RakoDeserialisationException(Exception):
+    """Exception raised when deserializing Rako messages fails."""
+
+@dataclass(frozen=True)
+class RakoStatusMessage:
+    room_id: int          # Changed from 'room' to 'room_id'
+    channel_id: int       # Changed from 'channel' to 'channel_id'
+    command: RakoCommandType
+    scene: Optional[int] = None
+    brightness: Optional[int] = None
+
+    @classmethod
+    def from_byte_list(cls, byte_list: List[int]) -> 'RakoStatusMessage':
+        # Check if this is a discovery message (starts with 'D')
+        if len(byte_list) == 1 and byte_list[0] == 68:  # ASCII 'D'
+            _LOGGER.debug("Received discovery message, ignoring")
+            raise RakoDeserialisationException('Discovery message')
+            
+        # Check if this is a status message (starts with 'S')
+        if chr(byte_list[0]) != 'S':
+            message_type = chr(byte_list[0]) if byte_list[0] < 128 else f'0x{byte_list[0]:02x}'
+            raise RakoDeserialisationException(
+                f'Unsupported UDP message type: {message_type}'
+            )
+
+        # Validate minimum message length
+        if len(byte_list) < 7:  # Minimum: S + length + 2-byte room + channel + command + checksum
+            raise RakoDeserialisationException(
+                f'Status message too short: {len(byte_list)} bytes'
+            )
+
+        data_length = byte_list[1] - 5
+        expected_total_length = byte_list[1] + 2  # length byte + 1 byte for 'S' + checksum
+        
+        # Validate message length matches expected
+        if len(byte_list) != expected_total_length:
+            raise RakoDeserialisationException(
+                f'Message length mismatch: expected {expected_total_length}, got {len(byte_list)}'
+            )
+
+        room_id = (byte_list[2] << 8) | byte_list[3]
+        channel_id = byte_list[4]
+        command_byte = byte_list[5]
+        data = byte_list[6:6 + data_length] if data_length > 0 else []
+
+        _LOGGER.debug(f"Command byte: 0x{command_byte:02x}, Room: {room_id}, Channel: {channel_id}, Data: {data}")
+
+        # Handle button press command (0x33)
+        if command_byte == 0x33:
+            scene = data[-1] if data else 0
+            _LOGGER.debug(f"Button press detected - Scene: {scene}")
+            return cls(
+                room_id=room_id,
+                channel_id=channel_id,
+                command=RakoCommandType.BUTTON_PRESS,
+                scene=scene,
+                brightness=cls._scene_brightness(scene)
+            )
+
+        # Use the from_byte method which already handles special cases like 0xFF
+        command = RakoCommandType.from_byte(command_byte)
+
+        _LOGGER.debug(f"Processing status message - Room: {room_id}, Channel: {channel_id}, Command: {command}, Data: {data}")
+
+        match command:
+            case RakoCommandType.LEVEL_SET_LEGACY | RakoCommandType.SET_LEVEL:
+                if len(data) >= 2:
+                    brightness = data[1]
+                    return cls(
+                        room_id=room_id,
+                        channel_id=channel_id,
+                        command=command,
+                        brightness=brightness,
+                    )
+            case RakoCommandType.SET_SCENE:
+                scene = data[1]
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    scene=scene,
+                    brightness=cls._scene_brightness(scene),
+                )
+            case RakoCommandType.OFF:
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    brightness=0,
+                    scene=0
+                )
+            case RakoCommandType.FADE_UP:
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    brightness=255
+                )
+            case RakoCommandType.FADE_DOWN:
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    brightness=0
+                )
+            case RakoCommandType.STOP:
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                )
+            case RakoCommandType.FADE:
+                # First data byte is flags. Bit 0: 0 = up, 1 = down
+                going_down = bool(data[0] & 0x01)
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=RakoCommandType.FADE_DOWN if going_down else RakoCommandType.FADE_UP,
+                    brightness=0 if going_down else 255,
+                )
+            case RakoCommandType.STATUS_UPDATE:
+                # Sent just before some fades. Carries no state.
+                raise RakoDeserialisationException('Status update without state')
+            case RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY:
+                # Legacy scene commands from physical buttons
+                # Map command to scene number
+                scene_map = {
+                    RakoCommandType.SC1_LEGACY: 1,
+                    RakoCommandType.SC2_LEGACY: 2,
+                    RakoCommandType.SC3_LEGACY: 3,
+                    RakoCommandType.SC4_LEGACY: 4
+                }
+                scene = scene_map[command]
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    scene=scene,
+                    brightness=cls._scene_brightness(scene),
+                )
+
+        raise RakoDeserialisationException(f"Unhandled command type: {command}")
+
+    @staticmethod
+    @lru_cache(maxsize=None)
+    def _scene_brightness(rako_scene_number: int) -> int:
+        scene_brightness: Final[Dict[int, int]] = {
+            1: 255,  # Scene 1 (brightest)
+            2: 192,  # Scene 2
+            3: 128,  # Scene 3
+            4: 64,   # Scene 4
+            0: 0,    # Off
+        }
+        # Only a guess, used until the real levels are known
+        return scene_brightness.get(rako_scene_number, 255)
+
+
+@dataclass(frozen=True)
+class RakoCommand:
+    room_id: int  # Changed from 'room' to 'room_id' to match constructor
+    channel_id: int  # Changed from 'channel' to 'channel_id'
+    scene: Optional[int] = None
+    brightness: Optional[int] = None
+    command: Optional[RakoCommandType] = None
+
+    @staticmethod
+    def _rako_command(brightness: int) -> int:
+        """Convert brightness to Rako scene number"""
+        if brightness == 0:
+            return 0  # OFF
+        elif brightness >= 255:
+            return 1  # Scene 1 (100%)
+        elif brightness >= 192:
+            return 2  # Scene 2 (75%)
+        elif brightness >= 128:
+            return 3  # Scene 3 (50%)
+        elif brightness >= 64:
+            return 4  # Scene 4 (25%)
+        return 0  # Default to OFF
+
+    @classmethod
+    def from_mqtt(cls, topic: str, payload_str: str) -> Optional['RakoCommand']:
+        """Create RakoCommand from MQTT message"""
+        import re
+        topic_patterns = {
+            'channel': r'^rako/room/([0-9]+)/channel/([0-9]+)/set$',
+            'command': r'^rako/room/([0-9]+)/channel/([0-9]+)/command$'
+        }
+
+        matches = {
+            name: re.match(pattern, topic)
+            for name, pattern in topic_patterns.items()
+        }
+
+        try:
+            # If payload is a raw command string, wrap it in a dict
+            if payload_str.strip('"\'').upper() in ['OPEN', 'CLOSE', 'STOP']:
+                payload = {'command': payload_str.strip('"\'').upper()}
+            else:
+                payload = mqtt_payload_schema.loads(payload_str)
+
+            if matches['command']:  # Move command matching to first position
+                room_id = int(matches['command'].group(1))
+                channel_id = int(matches['command'].group(2))
+                command_str = payload_str.strip().strip('"\'').upper()
+
+                command_map = {
+                    'OPEN': RakoCommandType.FADE_UP,
+                    'CLOSE': RakoCommandType.FADE_DOWN,
+                    'STOP': RakoCommandType.STOP
+                }
+
+                if command_str in command_map:
+                    return cls(
+                        room_id=room_id,
+                        channel_id=channel_id,
+                        command=command_map[command_str]
+                    )
+                else:
+                    _LOGGER.warning(f"Unsupported cover command: {command_str}")
+                    return None
+
+            elif matches['channel']:
+                room_id = int(matches['channel'].group(1))
+                channel_id = int(matches['channel'].group(2))
+                _LOGGER.debug(f"Processing channel command for room {room_id} channel {channel_id}")
+
+                if 'scene' in payload:
+                    return cls(room_id=room_id, channel_id=channel_id, scene=payload['scene'])
+
+                if 'state' in payload:
+                    if payload['state'] == 'ON':
+                        brightness = payload.get('brightness', 255)
+                    else:
+                        brightness = 0
+                elif 'brightness' in payload:
+                    brightness = payload['brightness']
+                else:
+                    return None
+
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    brightness=brightness
+                )
+
+            else:
+                _LOGGER.warning(f"No matching topic pattern for: {topic}")
+                return None
+
+        except Exception as e:
+            _LOGGER.error(f"Error processing MQTT message: {e}")
+            return None
+
+    def to_udp_command(self) -> List[int]:
+        """Convert RakoCommand to UDP command bytes"""
+        if self.command:
+            command_type = self.command
+            data = [0x00]  # Add a data byte with value 0
+        elif self.scene is not None:
+            command_type = RakoCommandType.SET_SCENE
+            data = [USE_DEFAULT_RATE, self.scene]
+        else:
+            command_type = RakoCommandType.SET_LEVEL
+            data = [USE_DEFAULT_RATE, self.brightness]
+
+        room_high = (self.room_id >> 8) & 0xFF
+        room_low = self.room_id & 0xFF
+
+        command = [
+            0x52,  # 'R' for request
+            5 + len(data),  # Number of bytes to follow
+            room_high,
+            room_low,
+            self.channel_id,
+            command_type.value,
+            *data
+        ]
+
+        # Calculate checksum
+        checksum = (256 - sum(command[1:]) % 256) % 256
+        command.append(checksum)
+
+        return command
+
+@dataclass
+class LevelCacheEntry:
+    """Represents a single level cache entry."""
+    room_id: int
+    channel_id: int
+    levels: List[int]  # For scenes 1-17
+    active: bool
+    deleted: bool
+
+class RakoBridge:
+    port: Final[int] = 9761
+
+    def __init__(self, host: Optional[str] = None):
+        self.host = host  # Discovery will happen async if host is None
+        self._udp_lock = asyncio.Lock()  # The bridge handles one request at a time
+
+    async def ensure_host(self) -> bool:
+        """Ensure bridge host is available, discover if needed."""
+        if not self.host:
+            self.host = await self.find_bridge()
+        return self.host is not None
+
+    async def get_level_cache(self) -> List[LevelCacheEntry]:
+        """Get current level cache from bridge using UDP command.
+        
+        Sends UDP query command 0x51 with 0x21 (REQ_SCENECACHE + REQ_LEVEL)
+        as documented in the official protocol specification.
+        """
+        if not await self.ensure_host():
+            _LOGGER.warning("No bridge host available for level cache query")
+            return []
+            
+        result = await self._get_level_cache_impl()
+        
+        if result.is_error:
+            result.log_if_error()
+            return []  # Return empty list for backward compatibility
+            
+        return result.value
+        
+    async def _get_level_cache_impl(self):
+        """Implementation of level cache retrieval with Result pattern."""
+        from .result import Result, bridge_error, ErrorSeverity
+        
+        try:
+            # Create UDP query command: 0x51 (Q for query) + 0x21 (REQ_LEVEL + REQ_SCENECACHE)
+            command = bytes([0x51, 0x21])
+            
+            _LOGGER.info(f"Sending level cache UDP query: {command.hex()}")
+            async with self._udp_lock:
+                response_data = await udp_query(self.host, self.port, command, timeout=DEFAULT_TIMEOUT)
+            
+            if response_data is None:
+                return Result.error(bridge_error(
+                    "Level cache UDP request failed or timed out",
+                ))
+                
+            response_bytes = list(response_data)
+            _LOGGER.info(f"Received level cache response: {len(response_bytes)} bytes")
+            _LOGGER.debug(f"Response bytes: {[hex(b) for b in response_bytes[:20]]}...")
+            _LOGGER.debug(f"Full response: {[hex(b) for b in response_bytes]}")
+            
+            entries = self._parse_level_cache_udp(response_bytes)
+            return Result.ok(entries)
+            
+        except Exception as e:
+            return Result.from_exception(
+                e,
+                message="Failed to retrieve level cache",
+                code="LEVEL_CACHE_ERROR",
+                severity=ErrorSeverity.HIGH
+            )
+
+    def _parse_level_cache_udp(self, response_bytes: List[int]) -> List[LevelCacheEntry]:
+        """Parse UDP level cache response according to protocol documentation.
+
+        Format per documentation (Page 10):
+        Byte 0: 0x58 ('X' for data record) - appears ONCE at start
+        Then multiple 21-byte records, and a checksum:
+          Byte 0: Record type (0x04 for level cache)
+          Byte 1: Flags (bit 7: Active, bit 6: Deleted) + Room ID bits 9:8 (bits 1:0)
+          Byte 2: Room ID bits 7:0
+          Byte 3: Channel
+          Bytes 4-20: Level values for scenes 1-17
+        """
+        entries = []
+
+        if not response_bytes:
+            _LOGGER.debug("Empty level cache response")
+            return entries
+
+        try:
+            # Verify starting 'X' marker at position 0
+            if response_bytes[0] != 0x58:
+                _LOGGER.warning(f"Level cache response missing 0x58 start marker, got: {hex(response_bytes[0])}")
+                return entries
+
+            # Start parsing records from position 1
+            pos = 1
+            while pos + 21 <= len(response_bytes) and response_bytes[pos] == 0x04:
+                # Parse flags and room ID according to documentation
+                flags_and_room_high = response_bytes[pos + 1]
+                active = bool(flags_and_room_high & 0x80)  # Bit 7
+                deleted = bool(flags_and_room_high & 0x40)  # Bit 6
+                # Bits 1:0 are room ID bits 9:8
+                room_id_high = flags_and_room_high & 0x03
+
+                room_id_low = response_bytes[pos + 2]
+                room_id = (room_id_high << 8) | room_id_low
+
+                channel_id = response_bytes[pos + 3]
+
+                levels = response_bytes[pos + 4:pos + 21]
+
+                _LOGGER.debug(f"Parsed level cache entry: Room {room_id}, Channel {channel_id}, "
+                            f"Active: {active}, Deleted: {deleted}, Levels: {levels[:4]}...")
+
+                entries.append(LevelCacheEntry(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    levels=levels,
+                    active=active,
+                    deleted=deleted
+                ))
+
+                pos += 21
+
+        except Exception as e:
+            _LOGGER.error(f"Error parsing UDP level cache response: {e}")
+
+        if entries:
+            _LOGGER.debug(f"Parsed {len(entries)} level cache entries")
+        else:
+            _LOGGER.debug("No level cache entries found")
+        return entries
+
+    async def get_scene_cache(self) -> Dict[int, int]:
+        """Last scene of each room. Rako drops rooms that were faded since."""
+        async with self._udp_lock:
+            reply = await udp_query(self.host, self.port, bytes([0x51, 0x01]), timeout=DEFAULT_TIMEOUT)
+        if not reply or reply[0] != 0x43:
+            return {}
+        records = reply[2:1 + reply[1]]
+        return {(records[i] & 0x03) << 8 | records[i + 1]: records[i] >> 2 & 0x0F
+                for i in range(0, len(records) - 1, 2)}
+
+    @classmethod
+    async def find_bridge(cls) -> Optional[str]:
+        """Find Rako bridge on network using UDP broadcast discovery."""
+        _LOGGER.info("Starting Rako bridge discovery...")
+        responses = await broadcast_discover(
+            port=cls.port,
+            discovery_message=b'D',
+            timeout=DEFAULT_TIMEOUT,
+            max_responses=1  # We only need the first bridge
+        )
+        
+        if responses:
+            host, response_data = responses[0]
+            _LOGGER.info(f'Found Rako bridge at {host}')
+            _LOGGER.debug(f"Discovery response: {response_data}")
+            return host
+        else:
+            _LOGGER.error('Cannot find a Rako bridge on network')
+            return None
+
+    @staticmethod
+    def calculate_checksum(data: List[int]) -> int:
+        """Calculate checksum for UDP command"""
+        total = sum(data) % 256
+        return (256 - total) % 256
+
+    async def post_command(self, rako_command: RakoCommand) -> bool:
+        """Send a command, and send it again if the bridge does not answer."""
+        command = bytes(rako_command.to_udp_command())
+        for attempt in range(1, COMMAND_ATTEMPTS + 1):
+            _LOGGER.debug(f"Sending raw bytes: {command.hex(' ')}")
+            async with self._udp_lock:
+                response = await udp_query(self.host, self.port, command, timeout=COMMAND_TIMEOUT)
+            if response == b'AOK\r\n':
+                _LOGGER.debug("Command acknowledged")
+                return True
+            if response is not None:
+                _LOGGER.error(f"Rako bridge refused {rako_command}: {response!r}")
+                return False
+            _LOGGER.warning(f"No answer from the Rako bridge (attempt {attempt} of {COMMAND_ATTEMPTS})")
+        _LOGGER.error(f"Command lost, the Rako bridge did not answer: {rako_command}")
+        return False
+
+    @property
+    def found_bridge(self) -> bool:
+        return bool(self.host)
+
+    @classmethod
+    def process_udp_bytes(cls, byte_list: List[int]) -> Optional[Tuple[str, Dict[str, Any]]]:
+        """Process incoming UDP status messages"""
+        _LOGGER.debug(f'received byte_list: {byte_list}')
+
+        try:
+            rako_status_message = RakoStatusMessage.from_byte_list(byte_list)
+            
+            # Successfully created a status message, now create topic and payload
+            topic = cls.create_topic(rako_status_message)
+            payload = cls.create_payload(rako_status_message)
+            
+            _LOGGER.info(f'Processed UDP message: Room {rako_status_message.room_id}, Channel {rako_status_message.channel_id}, Command {rako_status_message.command}, Brightness {rako_status_message.brightness}')
+            
+            return topic, payload
+            
+        except (RakoDeserialisationException, ValueError, IndexError) as ex:
+            _LOGGER.info(f'Unhandled UDP message: {byte_list} - {ex}')
+            return None
+        except Exception as e:
+            _LOGGER.error(f'Unexpected error processing UDP message: {e}', exc_info=True)
+            return None
+
+    @staticmethod
+    def create_topic(rako_status_message: RakoStatusMessage) -> str:
+        """Create MQTT topic from status message."""
+        # Always use channel format for status updates
+        return f"rako/room/{rako_status_message.room_id}/channel/{rako_status_message.channel_id}/state"
+
+    @staticmethod
+    def create_payload(rako_status_message: RakoStatusMessage) -> Dict[str, Any]:
+        """Create MQTT payload from status message"""
+        match rako_status_message.command:
+            case RakoCommandType.SET_LEVEL | RakoCommandType.LEVEL_SET_LEGACY:
+                return {
+                    "state": 'ON' if rako_status_message.brightness else 'OFF',
+                    "brightness": rako_status_message.brightness
+                }
+            case (RakoCommandType.SET_SCENE | RakoCommandType.BUTTON_PRESS
+                  | RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY
+                  | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY):
+                return {
+                    "state": 'ON' if rako_status_message.scene else 'OFF',
+                    "brightness": rako_status_message.brightness,
+                    "scene": rako_status_message.scene
+                }
+            case RakoCommandType.OFF:
+                return {
+                    "state": "OFF",
+                    "brightness": 0
+                }
+            case RakoCommandType.FADE_UP:
+                return {
+                    "state": "ON",
+                    "brightness": 255,
+                    "action": "opening",
+                    "cover": "opening"
+                }
+            case RakoCommandType.FADE_DOWN:
+                return {
+                    "state": "ON",
+                    "brightness": 0,
+                    "action": "closing",
+                    "cover": "closing"
+                }
+            case RakoCommandType.STOP:
+                return {
+                    "action": "stopped"
+                }
+            case _:
+                _LOGGER.warning(f"Unsupported command type for payload: {rako_status_message.command}")
+                return {
+                    "state": "OFF",
+                    "brightness": 0
+                }
+
+
+if __name__ == '__main__':
+    import sys
+    bridge = RakoBridge()
+    print(bridge.host)
+    sys.exit(0 if bridge.host else 1)
