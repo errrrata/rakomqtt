@@ -1,0 +1,86 @@
+# Installation and configuration
+
+## Stand-alone
+
+```bash
+cp .env.example .env      # set MQTT_HOST, MQTT_USER, MQTT_PASSWORD, RAKO_BRIDGE_HOST
+docker compose up -d --build
+```
+
+Compose refuses to start if `MQTT_HOST` or `RAKO_BRIDGE_HOST` is missing.
+
+## Add it to an existing compose file
+
+Set `context` to where you cloned this repository, and put the variables in the `.env` file next to your compose file.
+
+```yaml
+services:
+  rakomqtt:
+    image: rakomqtt
+    container_name: rakomqtt
+    build:
+      context: ./rakomqtt
+    restart: unless-stopped
+    network_mode: host
+    cpus: 1
+    mem_limit: 256m
+    environment:
+      - CONF_debug=${DEBUG:-false}
+      - CONF_mqtt=@json {"broker":"${MQTT_HOST:?set MQTT_HOST}","port":${MQTT_PORT:-1883},"username":"${MQTT_USER:-}","password":"${MQTT_PASSWORD:-}"}
+      - CONF_rakoData=@json {"bridge_host":"${RAKO_BRIDGE_HOST:?set RAKO_BRIDGE_HOST}"}
+      - TZ=${TZ:-UTC}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+```
+
+Notes:
+
+- **Host networking is needed** because the Rako bridge announces changes by UDP broadcast on port 9761. Only one program on the host should listen there.
+- **There is no healthcheck.** The image has no `pgrep`, so the check used in older versions always reported "unhealthy". The container exits if the bridge process stops, and `restart` brings it back.
+- **Quotes and backslashes** in the MQTT password break the JSON. Avoid them.
+- `TZ` only affects log timestamps.
+
+## Settings
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `CONF_mqtt` | yes | `@json` object with `broker`, `port`, `username`, `password` |
+| `CONF_rakoData` | yes | `@json` object with `bridge_host`, the Rako bridge's IP address or name |
+| `CONF_debug` | no | `true` logs every message. This is very noisy |
+
+If `CONF_mqtt` is absent, `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER` and `MQTT_PASSWORD` are used. If `CONF_rakoData` is absent, `RAKO_BRIDGE_HOST` is used.
+
+These settings are accepted but **have no effect**: `CONF_defaultFadeRate`, `discover_timeout`, `status_update_interval`, `reconnect_interval`. Leaving `bridge_host` empty does not trigger discovery; the program stops with an error.
+
+## Check that it works
+
+```bash
+docker logs rakomqtt 2>&1 | grep -E 'MQTT Connected|rooms in bridge|Discovery configuration'
+```
+
+Expect a connection line, the number of rooms found, and `Discovery configuration completed successfully`. These appear only at startup, so on a long-running container they may have rotated out of the log.
+
+## Update and roll back
+
+Rebuilding replaces the `rakomqtt:latest` image, so keep the old one first:
+
+```bash
+docker image tag rakomqtt:latest rakomqtt:previous
+docker compose up -d --build rakomqtt
+```
+
+To roll back:
+
+```bash
+docker image tag rakomqtt:previous rakomqtt:latest
+docker compose up -d --no-build rakomqtt
+```
+
+After changing rooms or channels in Rasoft, upload to the Rako bridge and restart the container. Configuration is only read at startup.
+
+## Home Assistant add-on
+
+The repository contains add-on files (`config.yaml`, `src/run.sh`, `translations/`), but the add-on is not expected to work as packaged. It has not been tested. See [Known issues](known-issues.md#add-on-packaging).

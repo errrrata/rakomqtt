@@ -245,7 +245,7 @@ NO action field     → Blind stopped, all buttons available
 # Settings → Devices & Services → MQTT → Find blind → Delete
 
 # 2. Clear MQTT retained messages
-mosquitto_pub -h 10.200.52.3 -u addons -p PASSWORD \
+mosquitto_pub -h BROKER -u addons -p PASSWORD \
   -t "rako/room/74/channel/2/state" -r -n
 
 # 3. Restart rakomqtt to republish discovery

@@ -1,1 +1,18 @@
+# Local Home Assistant source checkouts
 home-assistant/
+
+# Python
+__pycache__/
+.pytest_cache/
+venv/
+
+# Local settings and secrets
+.env
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Rako's copyrighted PDFs: see docs/vendor/README.md for download links
+docs/vendor/*.pdf
+
+# Local backups
+rakomqtt-ai-backup-*.tar.gz

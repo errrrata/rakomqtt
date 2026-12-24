@@ -1,31 +1,21 @@
-version: "3.8"
-
 services:
-  rakomqtt_bridge:
+  rakomqtt:
     image: rakomqtt
     container_name: rakomqtt
     build:
       context: .
-      dockerfile: Dockerfile
     restart: unless-stopped
+    # Needed to receive the Rako bridge's UDP broadcasts on port 9761
+    network_mode: host
+    cpus: 1
+    mem_limit: 256m
     environment:
-      # Following volvo2mqtt pattern with CONF_ prefix
       - CONF_debug=${DEBUG:-false}
-      - CONF_defaultFadeRate=${DEFAULT_FADE_RATE:-medium}
-      - CONF_mqtt=@json {"broker":"${MQTT_HOST:-localhost}","port":${MQTT_PORT:-1883},"username":"${MQTT_USER}","password":"${MQTT_PASSWORD}"}
-      - CONF_rakoData=@json {"bridge_host":"${RAKO_BRIDGE_HOST:-}","discover_timeout":30,"status_update_interval":60,"reconnect_interval":300}
+      - CONF_mqtt=@json {"broker":"${MQTT_HOST:?set MQTT_HOST}","port":${MQTT_PORT:-1883},"username":"${MQTT_USER:-}","password":"${MQTT_PASSWORD:-}"}
+      - CONF_rakoData=@json {"bridge_host":"${RAKO_BRIDGE_HOST:?set RAKO_BRIDGE_HOST}"}
       - TZ=${TZ:-UTC}
-    network_mode: "host"
-    healthcheck:
-      test: ["CMD", "pgrep", "python"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
     logging:
-      driver: "json-file"
+      driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
-    volumes:
-      - /etc/localtime:/etc/localtime:ro
