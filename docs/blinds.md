@@ -1,6 +1,6 @@
 # Blinds and curtains
 
-This applies to rooms whose type in Rasoft is Blinds or Curtain. Channels set to "Blinds" in other rooms, such as garden lights or valves, only get plain open and close.
+This applies to rooms whose type in Rasoft is Blinds or Curtain. Channels set to "Blinds" in a room of type Lights are lights on a blind module: they appear as on/off lights. In other rooms, such as valves, they get plain open and close.
 
 ## What is sent
 

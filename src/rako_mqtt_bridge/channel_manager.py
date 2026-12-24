@@ -16,6 +16,8 @@ class ChannelStateManager:
         self.room_channels: dict[int, list[int]] = {}
         # Level of each scene as set in Rako, by (room, channel)
         self.scene_levels: dict[tuple[int, int], list[int]] = {}
+        # Lights on a blind module: raise is on, lower is off
+        self.relays: set[tuple[int, int]] = set()
         self._states: dict[tuple[int, int], Payload] = {}
 
     async def publish_channel_state(self, room_id: int, channel_id: int, payload: Payload) -> None:
@@ -30,6 +32,13 @@ class ChannelStateManager:
     def _resolve(self, room_id: int, channel_id: int, payload: Payload) -> Optional[Payload]:
         """What a message means for one channel."""
         last = self._states.get((room_id, channel_id))
+        if (room_id, channel_id) in self.relays and "action" in payload:
+            match payload.get("cover"):
+                case "opening":
+                    return {"state": "ON", "brightness": 255}
+                case "closing":
+                    return {"state": "OFF", "brightness": 0}
+            return last
         if payload.get("action") == "stopped":
             # Rako's STOP carries no state, but Home Assistant needs one
             if last is None:

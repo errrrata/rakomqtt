@@ -14,7 +14,7 @@ from rako_mqtt_bridge.blinds import BlindController
 from rako_mqtt_bridge.buttons import ButtonWatcher
 from rako_mqtt_bridge.config import BlindsConfig
 from rako_mqtt_bridge.RakoBridge import RakoBridge, RakoCommand, RakoCommandType
-from rako_mqtt_bridge.discovery import RakoDiscovery, RakoRoom, is_blind
+from rako_mqtt_bridge.discovery import RakoDiscovery, RakoRoom, is_blind, is_relay_light
 from rako_mqtt_bridge.channel_manager import ChannelStateManager
 from rako_mqtt_bridge.logging_config import bridge_logger
 
@@ -219,6 +219,8 @@ class RakoMQTTBridge:
                     self.blinds.add(room.id, channel.id)
                 else:
                     self.channel_manager.room_channels.setdefault(room.id, []).append(channel.id)
+                if is_relay_light(room, channel):
+                    self.channel_manager.relays.add((room.id, channel.id))
 
     async def _handle_blind_message(self, room_id: int, channel_id: int, kind: str, message: mqtt.MQTTMessage) -> None:
         text = message.payload.decode()

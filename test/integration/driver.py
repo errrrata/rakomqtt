@@ -12,7 +12,7 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 
 UP, DOWN, STOP, SCENE, FADE, SET_LEVEL = 0x01, 0x02, 0x0F, 0x31, 0x32, 0x34
-LEFT, RIGHT, BOTH, PATIO = "cover/bay_left", "cover/bay_right", "cover/bay_bay_all", "cover/patio_spikes"
+LEFT, RIGHT, BOTH, PATIO = "cover/bay_left", "cover/bay_right", "cover/bay_bay_all", "light/patio_spikes"
 LAMP, SPOTS, STUDY = "light/study_lamp", "light/study_spots", "light/study_study_all"
 TRAVEL = 6.0  # Same as CONF_blinds in run.sh
 # Levels of scenes 1-17 for the lamp and the spots
@@ -273,10 +273,14 @@ bridge_links = [t for t in topics if t.startswith("ha/binary_sensor/") and t.end
 check("Rako bridge device is accepted", bool(bridge_links), len(topics))
 
 forget_commands()
-action("cover.open_cover", PATIO)
-expect_commands("a light set up as a blind still switches", [(9, 1, UP), (9, 1, STOP)])
-action("cover.stop_cover", PATIO)
-expect_commands("and never gets the stop scene", [(9, 1, STOP)])
+action("light.turn_on", PATIO)
+expect_commands("a light on a blind module switches on", [(9, 1, UP), (9, 1, STOP)])
+expect_state("and shows on", PATIO, "on")
+action("light.turn_off", PATIO)
+expect_commands("and switches off", [(9, 1, DOWN), (9, 1, STOP)])
+expect_state("and shows off", PATIO, "off")
+status(9, 0, 0x33, 128, 255, 1)
+expect_state("a wall panel scene shows it on", PATIO, "on")
 
 action("cover.close_cover", LEFT)
 time.sleep(TRAVEL + 2)

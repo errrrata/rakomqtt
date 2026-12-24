@@ -61,6 +61,21 @@ def is_blind(room: RakoRoom, channel: RakoChannel) -> bool:
             and RakoDeviceType.get_mapping(channel_type)[0] == "cover")
 
 
+def is_relay_light(room: RakoRoom, channel: RakoChannel) -> bool:
+    """Whether a channel is a light on a blind module, which only knows on and off."""
+    return room.type.lower() == "lights" and channel.type.lower() in BLIND_ROOM_TYPES
+
+
+RELAY_LIGHT_CONFIG: Final[Dict[str, Any]] = {
+    "command_topic": "~/command",
+    "state_topic": "~/state",
+    "payload_on": "OPEN",
+    "payload_off": "CLOSE",
+    "state_value_template":
+        "{{ 'OPEN' if value_json.state == 'ON' and value_json.brightness | default(0) | int else 'CLOSE' }}"
+}
+
+
 class RakoDeviceType:
     """Mapping between Rako and Home Assistant device types."""
     
@@ -301,6 +316,10 @@ class RakoDiscovery:
             if room.type.lower() in BLIND_ROOM_TYPES and ha_type == "cover":
                 type_config = {**type_config, **BLIND_POSITION_CONFIG}
             unique_id = f"rako_room_{room.id}_channel_{channel.id}"
+            if is_relay_light(room, channel):
+                ha_type, type_config = "light", RELAY_LIGHT_CONFIG
+                # Remove the cover that earlier versions made of it
+                await self.mqtt_client.publish(f"homeassistant/cover/{unique_id}/config", "", qos=1, retain=True)
 
             base_topic = f"rako/room/{room.id}/channel/{channel.id}"
 
