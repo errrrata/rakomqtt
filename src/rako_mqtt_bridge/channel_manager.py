@@ -21,13 +21,18 @@ class ChannelState:
     
     def has_changed(self, new_payload: Dict[str, Any]) -> bool:
         """Check if payload represents a meaningful state change."""
-        # Compare key state fields
-        key_fields = ['state', 'brightness', 'scene', 'action']
-        
+        # Movement actions (opening/closing) are always commands, not states
+        # Always allow them through to prevent blocking repeated movement commands
+        if new_payload.get('action') in ['opening', 'closing']:
+            return True
+
+        # Compare key state fields (excluding 'action' to avoid blocking movement)
+        key_fields = ['state', 'brightness', 'scene']
+
         for field in key_fields:
             if self.last_payload.get(field) != new_payload.get(field):
                 return True
-                
+
         return False
         
     def update(self, payload: Dict[str, Any], source: str = "unknown"):
@@ -89,7 +94,7 @@ class ChannelStateManager:
         
         # Use the most recent active channel's state as room state
         room_payload = most_recent.last_payload.copy()
-        room_payload['source'] = 'room_aggregation'
+        # Don't add 'source' field - it causes Home Assistant to reject the payload
         
         # If multiple channels are on, show the highest brightness
         active_channels = [
@@ -157,11 +162,38 @@ class ChannelStateManager:
         
         # Update channel state
         channel_state.update(payload, source)
-        
+
         _LOGGER.debug(f"Published state for room {room_id}, channel {channel_id}: {payload}")
-        
+
+        # If this is Channel 0 (room master), propagate to all individual channels
+        # This ensures individual channel entities in HA update when physical buttons control the room
+        if channel_id == 0:
+            # Propagate to channels 1-10 (standard range for most Rako rooms)
+            # Publishing to non-existent channels is harmless
+            _LOGGER.debug(f"Propagating Channel 0 update to individual channels in room {room_id}")
+
+            for individual_channel_id in range(1, 11):
+                individual_topic = f"rako/room/{room_id}/channel/{individual_channel_id}/state"
+
+                # Publish same state to individual channel
+                await self.mqtt_client.publish(
+                    individual_topic,
+                    json.dumps(payload),
+                    qos=1,
+                    retain=True
+                )
+
+                # Update individual channel state if it exists
+                ch_key = f"{room_id}:{individual_channel_id}"
+                if ch_key not in self._channel_states:
+                    self._channel_states[ch_key] = ChannelState(room_id, individual_channel_id)
+
+                self._channel_states[ch_key].update(payload, "channel_0_propagation")
+
+            _LOGGER.debug(f"Propagated Channel 0 state to channels 1-10 in room {room_id}")
+
         # Handle room master update intelligently
-        if self._should_update_room_master(room_id, channel_id, payload):
+        elif self._should_update_room_master(room_id, channel_id, payload):
             # Cancel any pending room update task
             if room_id in self._pending_room_updates:
                 self._pending_room_updates[room_id].cancel()

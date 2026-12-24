@@ -49,6 +49,8 @@ class RakoDeviceType:
         "lights": ("light", {
             "schema": "json",
             "brightness": True,
+            "color_mode": "brightness",
+            "supported_color_modes": ["brightness"],
             "state_value_template": "{{ value_json.state }}",
             "brightness_value_template": "{{ value_json.brightness }}",
             "brightness_scale": 255,
@@ -91,6 +93,8 @@ class RakoDeviceType:
         "slider": ("light", {
             "schema": "json",
             "brightness": True,
+            "color_mode": "brightness",
+            "supported_color_modes": ["brightness"],
             "state_value_template": "{{ value_json.state }}",
             "brightness_value_template": "{{ value_json.brightness }}",
             "brightness_scale": 255,

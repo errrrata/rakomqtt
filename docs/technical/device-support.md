@@ -35,9 +35,9 @@ This document provides a comprehensive matrix of Rako device types, their capabi
 | **lights** | light | ✅ Full (0-255) | ✅ 1-16 | ❌ | ❌ | ✅ Implemented | Complete |
 | **slider** | light | ✅ Full (0-255) | ✅ 1-16 | ❌ | ❌ | ✅ Implemented | Complete |
 | **switch** | switch | ❌ | ❌ | ❌ | ❌ | ✅ Implemented | Complete |
-| **blinds** | cover | ✅ Position (0-255) | ❌ | ✅ Full | ❌ | ✅ Implemented | Complete |
-| **curtains** | cover | ✅ Position (0-255) | ❌ | ✅ Full | ❌ | ✅ Implemented | Complete |
-| **motors** | cover | ✅ Position (0-255) | ❌ | ✅ Full | ❌ | ✅ Implemented | Complete |
+| **blinds** | cover | 🟡 Estimated | ❌ | 🟡 Time-Based | ❌ | 🟡 Partial | **See BLIND_COVER_BEHAVIOR.md** |
+| **curtains** | cover | 🟡 Estimated | ❌ | 🟡 Time-Based | ❌ | 🟡 Partial | **See BLIND_COVER_BEHAVIOR.md** |
+| **motors** | cover | 🟡 Estimated | ❌ | 🟡 Time-Based | ❌ | 🟡 Partial | **See BLIND_COVER_BEHAVIOR.md** |
 | **dimmer** | light | ✅ Full (0-255) | ✅ 1-16 | ❌ | ❌ | ✅ Implemented | Complete |
 | **relay** | switch | ❌ | ❌ | ❌ | ❌ | ✅ Implemented | Complete |
 | **rgb** | light | ✅ Full (0-255) | ✅ 1-16 | ❌ | 🟡 Planned | 🟡 Partial | In Development |
@@ -141,47 +141,52 @@ This document provides a comprehensive matrix of Rako device types, their capabi
 ### Cover Devices
 
 #### Blinds (`blinds`)
-```python  
-# From discovery.py:74-90
+
+**⚠️ IMPORTANT: See `docs/technical/BLIND_COVER_BEHAVIOR.md` for complete details**
+
+```python
+# From discovery.py (Updated)
 ("cover", {
-    "schema": "json",
     "device_class": "blind",
-    "position_template": "{{ value_json.brightness }}",
-    "set_position_template": "{{ position }}",
-    "command_topic": "~/command",
-    "position_topic": "~",
-    "set_position_topic": "~/set",
-    "payload_open": "OPEN",
-    "payload_close": "CLOSE", 
-    "payload_stop": "STOP",
-    "position_open": 255,
+    "position_template": "{{ value_json.position | default(0) }}",
+    "position_topic": "~/state",
+    "position_open": 100,  # 0-100 scale
     "position_closed": 0,
-    "state_open": "ON",
-    "state_closed": "OFF",
-    "optimistic": False
+    # ... see BLIND_COVER_BEHAVIOR.md for full config
 })
 ```
 
 **Supported Features:**
-- ✅ Open/Close/Stop commands
-- ✅ Position control (0-255)
-- ✅ Position feedback
-- ✅ Movement status
-- ❌ No tilt control (yet)
+- ✅ Open/Close commands (FADE_UP/FADE_DOWN)
+- 🟡 Position tracking (time-based estimation only)
+- ❌ **NO position feedback from hardware**
+- ❌ **STOP command doesn't work** (use opposite direction)
+- ❌ No tilt control
+
+**Critical Limitations:**
+1. **No Position Sensors:** Rako bridge doesn't report blind position
+2. **STOP Ineffective:** STOP (0x0F) is for lights, not motors
+3. **Requires Calibration:** Must measure travel time per blind (see config)
+4. **State Machine Issues:** HA button availability requires careful state management
 
 **MQTT Command Examples:**
 ```json
-// Open blind
+// Open blind (raise up)
 "OPEN"
 
-// Close blind  
+// Close blind (lower down)
 "CLOSE"
 
-// Stop movement
-"STOP"
+// Stop movement - ⚠️ DOESN'T WORK!
+// Use opposite direction instead
+"STOP"  // Ineffective for Rako blinds
+```
 
-// Set to 50% open
-{"brightness": 127}
+**Position Tracking:**
+Requires configuration in `rako_custom_config.yaml`:
+```yaml
+blind_travel_times:
+  "74_1": {up: 23.15, down: 23.15}  # Measured value
 ```
 
 #### Curtains (`curtains`) & Motors (`motors`)

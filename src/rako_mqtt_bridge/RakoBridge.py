@@ -233,6 +233,23 @@ class RakoStatusMessage:
                     command=command,
                     brightness=brightness,
                 )
+            case RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY:
+                # Legacy scene commands from physical buttons
+                # Map command to scene number
+                scene_map = {
+                    RakoCommandType.SC1_LEGACY: 1,
+                    RakoCommandType.SC2_LEGACY: 2,
+                    RakoCommandType.SC3_LEGACY: 3,
+                    RakoCommandType.SC4_LEGACY: 4
+                }
+                scene = scene_map[command]
+                return cls(
+                    room_id=room_id,
+                    channel_id=channel_id,
+                    command=command,
+                    scene=scene,
+                    brightness=cls._scene_brightness(scene),
+                )
 
         raise RakoDeserialisationException(f"Unhandled command type: {command}")
 
@@ -503,6 +520,7 @@ class RakoBridge:
             response_bytes = list(response_data)
             _LOGGER.info(f"Received level cache response: {len(response_bytes)} bytes")
             _LOGGER.debug(f"Response bytes: {[hex(b) for b in response_bytes[:20]]}...")
+            _LOGGER.debug(f"Full response: {[hex(b) for b in response_bytes]}")
             
             entries = self._parse_level_cache_udp(response_bytes)
             return Result.ok(entries)
@@ -519,51 +537,59 @@ class RakoBridge:
         """Parse UDP level cache response according to protocol documentation.
 
         Format per documentation (Page 10):
-        Byte 0: 0x58 ('X' for data record)
-        Byte 1: Record type (0x04 for level cache)
-        Byte 2: Flags (bit 7: Active, bit 6: Deleted) + Room ID bits 9:8 (bits 1:0) 
-        Byte 3: Room ID bits 7:0
-        Byte 4: Channel
-        Bytes 5-20: Level values for scenes 1-16
+        Byte 0: 0x58 ('X' for data record) - appears ONCE at start
+        Then multiple 20-byte records:
+          Byte 0: Record type (0x04 for level cache, 0xFF for EOF)
+          Byte 1: Flags (bit 7: Active, bit 6: Deleted) + Room ID bits 9:8 (bits 1:0)
+          Byte 2: Room ID bits 7:0
+          Byte 3: Channel
+          Bytes 4-19: Level values for scenes 1-16
         """
         entries = []
-        
+
         if not response_bytes:
             _LOGGER.debug("Empty level cache response")
             return entries
-            
-        try:
-            pos = 0
-            while pos < len(response_bytes):
-                # Check for 'X' data record marker
-                if response_bytes[pos] != 0x58:  # 'X'
-                    pos += 1
-                    continue
 
-                # Need at least 21 bytes for a complete record
-                if pos + 20 >= len(response_bytes):
-                    _LOGGER.debug(f"Insufficient bytes for level cache record at position {pos}")
+        try:
+            # Verify starting 'X' marker at position 0
+            if response_bytes[0] != 0x58:
+                _LOGGER.warning(f"Level cache response missing 0x58 start marker, got: {hex(response_bytes[0])}")
+                return entries
+
+            # Start parsing records from position 1
+            pos = 1
+            while pos < len(response_bytes):
+                # Check for EOF marker
+                if response_bytes[pos] == 0xFF:
+                    _LOGGER.debug(f"Reached EOF marker at position {pos}")
                     break
 
                 # Check for level cache record type
-                if response_bytes[pos + 1] != 0x04:  # Level cache record type
+                if response_bytes[pos] != 0x04:
+                    _LOGGER.debug(f"Skipping non-level-cache record at position {pos}, type: {hex(response_bytes[pos])}")
                     pos += 1
                     continue
 
+                # Need at least 20 bytes for a complete record (0x04 + 19 bytes of data)
+                if pos + 19 >= len(response_bytes):
+                    _LOGGER.debug(f"Insufficient bytes for level cache record at position {pos}")
+                    break
+
                 # Parse flags and room ID according to documentation
-                flags_and_room_high = response_bytes[pos + 2]
+                flags_and_room_high = response_bytes[pos + 1]
                 active = bool(flags_and_room_high & 0x80)  # Bit 7
                 deleted = bool(flags_and_room_high & 0x40)  # Bit 6
                 # Bits 1:0 are room ID bits 9:8
                 room_id_high = flags_and_room_high & 0x03
-                
-                room_id_low = response_bytes[pos + 3]
+
+                room_id_low = response_bytes[pos + 2]
                 room_id = (room_id_high << 8) | room_id_low
-                
-                channel_id = response_bytes[pos + 4]
+
+                channel_id = response_bytes[pos + 3]
 
                 # Get 16 level values for scenes 1-16
-                levels = response_bytes[pos + 5:pos + 21]
+                levels = response_bytes[pos + 4:pos + 20]
 
                 _LOGGER.debug(f"Parsed level cache entry: Room {room_id}, Channel {channel_id}, "
                             f"Active: {active}, Deleted: {deleted}, Levels: {levels[:4]}...")
@@ -576,7 +602,7 @@ class RakoBridge:
                     deleted=deleted
                 ))
 
-                pos += 21  # Move to next record
+                pos += 20  # Move to next record (20 bytes per record)
 
         except Exception as e:
             _LOGGER.error(f"Error parsing UDP level cache response: {e}")
@@ -791,10 +817,18 @@ class RakoBridge:
                 }
             case RakoCommandType.SET_SCENE:
                 state = 'ON' if rako_status_message.scene > 0 else 'OFF'
-                brightness = 255 if rako_status_message.scene > 0 else 0
+                # Use the actual brightness from the status message, not hardcoded 255
+                brightness = rako_status_message.brightness if rako_status_message.brightness is not None else (255 if rako_status_message.scene > 0 else 0)
                 return {
                     "state": state,
                     "brightness": brightness
+                }
+            case RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY:
+                # Legacy scene commands - use the brightness from the status message
+                # SC1=Scene1 (255), SC2=Scene2 (192), SC3=Scene3 (127), SC4=Scene4 (63)
+                return {
+                    "state": "ON",
+                    "brightness": rako_status_message.brightness
                 }
             case RakoCommandType.OFF:
                 return {

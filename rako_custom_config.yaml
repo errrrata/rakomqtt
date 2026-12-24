@@ -1,0 +1,52 @@
+# Rako MQTT Bridge - Custom Configuration
+# This file defines custom button mappings, scene brightness overrides, and blind timing
+
+# Custom Button Mappings
+# When physical buttons have custom programming that differs from standard scene behavior
+button_mappings:
+  # Format: "room_id_scene_command": target configuration
+  # Example: Button 4 on Lounge wall panel (Room 73, SC4) controls Terrace Ceiling Spots
+  "73_sc4":
+    target_room: 185  # Terrace room ID (check your XML for correct room number)
+    target_channel: 4  # Ceiling Spots channel
+    action: "toggle"   # or "on", "off", "scene_1", etc.
+    # If action is "set_level", specify brightness:
+    # brightness: 255
+
+  # Add more button mappings as needed
+  # "room_scene": {target_room: X, target_channel: Y, action: "..."}
+
+# Custom Scene Brightness Per Room/Channel
+# Override default scene brightness when physical buttons use custom levels
+scene_brightness_overrides:
+  # Format: "room_id_channel_id_scene_number": brightness (0-255)
+  # Example: Room 73, all channels, Scene 3 should be ~5% instead of default 50%
+  "73_0_3": 13  # Channel 0 (room master), Scene 3 = 5% (13/255)
+  "73_1_3": 13  # Centre Light Living, Scene 3 = 5%
+  "73_2_3": 13  # Lamps Living, Scene 3 = 5%
+  "73_3_3": 13  # Centre Light Dining, Scene 3 = 5%
+  "73_4_3": 13  # Ceiling Spots, Scene 3 = 5%
+  "73_5_3": 13  # Ceiling Spots Living, Scene 3 = 5%
+  "73_6_3": 13  # LED Strip, Scene 3 = 5%
+
+  # Add more scene brightness overrides as needed
+
+# Blind Travel Times (seconds)
+# Time it takes for each blind to fully open/close
+blind_travel_times:
+  # Format: "room_id_channel_id": {up: seconds, down: seconds}
+  "74_1": {up: 4.0, down: 4.0}  # Side Blinds Lounge
+  "74_2": {up: 4.0, down: 4.0}  # Centre Blinds Lounge
+  "122_1": {up: 30.0, down: 30.0}  # Bed 1 Blinds (estimate)
+  "138_1": {up: 30.0, down: 30.0}  # Bed 2 Blinds (estimate)
+  "178_1": {up: 30.0, down: 30.0}  # MBed Blinds (estimate)
+  "178_2": {up: 30.0, down: 30.0}  # MBed Stair Blind (estimate)
+
+  # Default for blinds without specific timing
+  "default": {up: 30.0, down: 30.0}
+
+# Notes:
+# - Button mappings handle cross-room control from physical buttons
+# - Scene brightness overrides ensure accurate dimming levels in HA
+# - Blind travel times enable position tracking for covers
+# - All room and channel IDs can be found in the Rako bridge XML at http://BRIDGE_IP/rako.xml

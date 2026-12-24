@@ -8,7 +8,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
 import paho.mqtt.client as mqtt
 
-from rako_mqtt_bridge.RakoBridge import RakoBridge, RakoCommand
+from rako_mqtt_bridge.RakoBridge import RakoBridge, RakoCommand, RakoCommandType
 from rako_mqtt_bridge.discovery import RakoDiscovery
 from rako_mqtt_bridge.channel_manager import ChannelStateManager
 from rako_mqtt_bridge.logging_config import bridge_logger, log_mqtt_message, log_bridge_operation
@@ -327,6 +327,39 @@ class RakoMQTTBridge:
                 )
 
                 if rako_command:
+                    # Track last fade direction per channel for STOP handling
+                    channel_key = f"{rako_command.room_id}:{rako_command.channel_id}"
+
+                    # Handle STOP button for blinds - send reverse direction + STOP
+                    if rako_command.command == RakoCommandType.STOP:
+                        last_direction = getattr(self, '_last_fade_direction', {}).get(channel_key)
+                        if last_direction in [RakoCommandType.FADE_UP, RakoCommandType.FADE_DOWN]:
+                            # Send opposite direction to cancel current movement
+                            opposite = RakoCommandType.FADE_DOWN if last_direction == RakoCommandType.FADE_UP else RakoCommandType.FADE_UP
+                            reverse_command = RakoCommand(
+                                room_id=rako_command.room_id,
+                                channel_id=rako_command.channel_id,
+                                command=opposite
+                            )
+                            await self.rako_bridge.post_command(reverse_command)
+                            _LOGGER.debug(f"Sent reverse direction {opposite.name} to cancel movement")
+
+                            # Then send STOP after reverse direction (same as auto-STOP for FADE commands)
+                            stop_command = RakoCommand(
+                                room_id=rako_command.room_id,
+                                channel_id=rako_command.channel_id,
+                                command=RakoCommandType.STOP
+                            )
+                            await self.rako_bridge.post_command(stop_command)
+                            _LOGGER.debug(f"Sent STOP after reverse direction")
+
+                            # Clear last direction after stopping
+                            if not hasattr(self, '_last_fade_direction'):
+                                self._last_fade_direction = {}
+                            self._last_fade_direction.pop(channel_key, None)
+                            # Skip sending the original STOP command since we handled it
+                            continue
+
                     # Use structured logging for commands
                     bridge_logger.info(
                         "Sending command to Rako bridge",
@@ -340,9 +373,27 @@ class RakoMQTTBridge:
                             'mqtt_topic': message.topic
                         }
                     )
-                    
+
                     # Await the post_command coroutine
                     await self.rako_bridge.post_command(rako_command)
+
+                    # Auto-send STOP after FADE commands for blinds/covers
+                    # This works around Rako hardware limitation where direction can't be changed
+                    # or repeated commands don't work without an explicit STOP in between
+                    if rako_command.command in [RakoCommandType.FADE_UP, RakoCommandType.FADE_DOWN]:
+                        # Track this fade direction
+                        if not hasattr(self, '_last_fade_direction'):
+                            self._last_fade_direction = {}
+                        self._last_fade_direction[channel_key] = rako_command.command
+
+                        # Send STOP command immediately after fade starts
+                        stop_command = RakoCommand(
+                            room_id=rako_command.room_id,
+                            channel_id=rako_command.channel_id,
+                            command=RakoCommandType.STOP
+                        )
+                        await self.rako_bridge.post_command(stop_command)
+                        _LOGGER.debug(f"Auto-sent STOP after fade command for room {rako_command.room_id}, channel {rako_command.channel_id}")
                 else:
                     _LOGGER.warning(f"Could not create RakoCommand from message: {message.topic} {payload_str}")
             except Exception as e:

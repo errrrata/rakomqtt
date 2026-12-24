@@ -148,8 +148,133 @@ The included Home Assistant repositories enable:
 
 **State Recovery**: Persistent device state, startup synchronization, intelligent Channel 0 management, error recovery mechanisms.
 
-**Performance Optimizations**: 
+**Performance Optimizations**:
 - Single HTTP request for bridge configuration (4s vs 8+ seconds)
 - HTTP connection pooling reduces overhead
 - Smart MQTT message deduplication eliminates unnecessary traffic
 - Context-aware structured logging improves debugging efficiency
+
+## Blind/Cover Support - Critical Knowledge Base
+
+**⚠️ IMPORTANT:** Blind/cover/motor control has significant undocumented limitations. When working on blind-related features or issues, **ALWAYS** consult these documents first:
+
+### Required Reading for Blind Work
+
+1. **`docs/technical/BLIND_COVER_BEHAVIOR.md`** - Complete knowledge base
+   - Rako protocol limitations discovered through testing
+   - Why STOP doesn't work for blinds
+   - Position tracking implementation details
+   - All bugs found and fixed
+   - Evidence and test results
+
+2. **`docs/BLIND_TROUBLESHOOTING_QUICK_REFERENCE.md`** - Quick diagnostic guide
+   - Common issues and solutions
+   - Diagnostic commands
+   - State reference tables
+   - Emergency reset procedures
+
+3. **`docs/TODO_BLIND_POSITION_TRACKING.md`** - Remaining work
+   - What's working vs broken
+   - Implementation plan
+   - Priority and complexity ratings
+   - Success criteria
+
+### When to Update Blind Documentation
+
+**Update `BLIND_COVER_BEHAVIOR.md` when you:**
+- Discover new Rako protocol behavior
+- Find hardware limitations
+- Identify HA integration issues
+- Fix bugs related to blinds
+- Understand why something doesn't work
+
+**Update `BLIND_TROUBLESHOOTING_QUICK_REFERENCE.md` when you:**
+- Solve a common problem
+- Find workarounds for issues
+- Create new diagnostic commands
+- Identify symptom patterns
+
+**Update `TODO_BLIND_POSITION_TRACKING.md` when you:**
+- Complete a task from the plan
+- Discover new issues to fix
+- Change priorities
+- Add new requirements
+
+### Blind Implementation Status (as of 2025-11-10)
+
+**Working:**
+- ✅ Basic UP/DOWN movement
+- ✅ Position calculation (time-based)
+- ✅ Auto-stop at limits
+- ✅ Custom travel time configuration
+- ✅ Channel 0 propagation
+- ✅ Physical button updates
+
+**Not Working:**
+- ❌ STOP button (Rako hardware limitation - STOP command is for lights, not motors)
+- ❌ HA button availability (state machine conflicts)
+- ❌ Clean state transitions (action field not clearing)
+- ❌ Position persistence across restarts
+
+**Partially Working:**
+- 🟡 Position display (calculates correctly but display issues in HA)
+- 🟡 State management (works but buttons sometimes disabled)
+
+### Key Discoveries About Rako Blinds
+
+1. **NO position feedback** - Hardware doesn't report where blind is
+2. **Level cache is static** - Contains scene presets, not current position
+3. **STOP command fails** - Only works for lights, motors ignore it
+4. **Reverse direction stops** - Must send opposite FADE to stop motor
+5. **Auto-STOP required** - After EVERY FADE command to reset Rako state machine
+6. **Time-based only solution** - Must estimate position from elapsed time
+7. **Travel time critical** - Requires accurate measurement per blind (e.g., 23.15s)
+
+### Blind-Related Code Locations
+
+- **Position Tracking:** `src/rako_mqtt_bridge/blind_tracker.py`
+- **Periodic Updates:** `src/rako_mqtt_bridge/bridge.py` line 487-539
+- **Movement Detection:** `src/rako_mqtt_bridge/bridge.py` line 418-452
+- **Cover Discovery:** `src/rako_mqtt_bridge/discovery.py` line 76-96
+- **Config Loader:** `src/rako_mqtt_bridge/custom_config.py`
+- **Config File:** `src/rako_custom_config.yaml` (travel times, overrides)
+
+### Testing Blind Changes
+
+```bash
+# Enable debug for detailed logs
+docker-compose up -d rakomqtt  # With CONF_debug=true
+
+# Monitor blind activity
+docker logs rakomqtt --follow | grep "Room 74"
+
+# Check position calculations
+docker logs rakomqtt | grep "Calculating position"
+
+# Verify HA isn't rejecting payloads
+docker logs homeassistant | grep "Payload is not supported"
+
+# Test position tracker directly
+docker exec rakomqtt python3 -c "
+from rako_mqtt_bridge.blind_tracker import *
+from rako_mqtt_bridge.custom_config import *
+tracker = BlindPositionTracker(get_custom_config())
+print(tracker.get_blind_travel_time(74, 2, 'up'))
+"
+```
+
+### Common Mistakes to Avoid
+
+1. **Don't assume STOP works** - It doesn't for Rako blinds
+2. **Don't use brightness for position** - Use dedicated position field (0-100)
+3. **Don't forget position→state mapping** - 0=open, 100=closed (counter-intuitive!)
+4. **Don't publish action when stopped** - Blocks HA buttons
+5. **Don't skip documentation** - Blind behavior is complex and non-obvious
+6. **Don't test without debug mode** - You'll miss critical details
+
+### Backup Locations
+
+- **Before fixes:** `rakomqtt-ai-backup-20241109.tar.gz` (2.4GB)
+- **After fixes:** `rakomqtt-ai-backup-after-fixes.tar.gz` (4.8GB)
+
+Both in: `/home/bad/docker/all/build/rakomqtt-ai/`

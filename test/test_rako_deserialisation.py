@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from rakomqtt.RakoBridge import RakoStatusMessage, RakoCommandType, RakoBridge, RakoCommand
+from rako_mqtt_bridge.RakoBridge import RakoStatusMessage, RakoCommandType, RakoBridge, RakoCommand
 
 
 class TestRakoWatching(unittest.TestCase):

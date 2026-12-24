@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from rakomqtt.model import mqtt_payload_schema
+from rako_mqtt_bridge.model import mqtt_payload_schema
 
 
 class TestMarshmallowModels(unittest.TestCase):
