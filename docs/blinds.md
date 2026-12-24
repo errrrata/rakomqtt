@@ -32,7 +32,7 @@ The key is `room/channel`, the value is seconds from fully open to fully closed.
 - The position is unknown until the blind first runs all the way to one end. Setting a position before that makes it run to the nearest end first.
 - The estimate assumes constant speed. On a real roller blind, 50% stopped slightly below half way (December 2026).
 - Every full run corrects the estimate. Many short moves in a row make it drift.
-- It is saved on the MQTT broker and survives a restart. A blind moved while this program is stopped, or while it is restarting, is not noticed.
+- It is saved on the MQTT broker and survives a restart. If this program is restarted while moving a blind to a position, it stops the blind where it is. A blind moved while this program is stopped, or while it is restarting, is not noticed.
 - Moves from wall panels and the Rako app are followed too, including scenes 2 (open), 3 (stop) and 4 (close). Scenes 2 and 4 come from Rako's documents and are not tested here.
 
 A room is closed only when all its blinds are. Its position is their average.

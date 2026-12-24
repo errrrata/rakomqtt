@@ -97,11 +97,22 @@ class BlindController:
 
     async def restore(self, room_id: int, channel_id: int, payload: dict[str, object]) -> None:
         """Take over the position saved on the broker by an earlier run."""
-        position = payload.get("position")
+        # A blind that was moving has kept going to the end
+        ends = {"opening": 100, "closing": 0}
+        position = ends.get(str(payload.get("cover")), payload.get("position"))
         for blind in self._targets(room_id, channel_id):
             if blind.position is None and not blind.direction and isinstance(position, int):
                 blind.position = position
                 await self._report(blind)
+
+    async def finish(self) -> None:
+        """Stop blinds on their way to a position, as nothing else will after we exit."""
+        for blinds in self._rooms.values():
+            for blind in blinds.values():
+                if blind.move:
+                    self._cancel_move(blind)
+                    await self._send_stop(blind.room_id, blind.channel_id)
+                    await self._set_direction(blind, 0)
 
     async def handle_status(self, room_id: int, channel_id: int, payload: dict[str, object]) -> None:
         """Follow a message from Rako, whoever caused it."""

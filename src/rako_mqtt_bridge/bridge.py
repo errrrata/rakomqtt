@@ -445,6 +445,7 @@ class RakoMQTTBridge:
     async def shutdown(self) -> None:
         """Perform graceful shutdown of the bridge."""
         _LOGGER.info("Starting graceful shutdown")
+        await self.blinds.finish()
 
         # Set bridge status to offline
         try:
