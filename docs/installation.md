@@ -41,7 +41,7 @@ services:
 Notes:
 
 - **Host networking is needed** because the Rako bridge announces changes by UDP broadcast on port 9761. Only one program on the host should listen there.
-- **There is no healthcheck.** The image has no `pgrep`, so the check used in older versions always reported "unhealthy". The container exits if the bridge process stops, and `restart` brings it back.
+- **The healthcheck is in the image.** It reports "unhealthy" after about five minutes without a connection to the MQTT broker. Remove any `healthcheck` block that uses `pgrep`, which the image does not have.
 - **Quotes and backslashes** in the MQTT password break the JSON. Avoid them.
 - `TZ` only affects log timestamps.
 
@@ -56,7 +56,9 @@ Notes:
 
 If `CONF_mqtt` is absent, `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER` and `MQTT_PASSWORD` are used. If `CONF_rakoData` is absent, `RAKO_BRIDGE_HOST` is used.
 
-These settings are accepted but **have no effect**: `CONF_defaultFadeRate`, `discover_timeout`, `status_update_interval`, `reconnect_interval`. Leaving `bridge_host` empty does not trigger discovery; the program stops with an error.
+These settings are accepted but **have no effect**: `CONF_defaultFadeRate`, `discover_timeout`, `status_update_interval`, `reconnect_interval`.
+
+If `bridge_host` is empty, the program searches the local network until a Rako bridge answers. A fixed address is more reliable.
 
 ## Check that it works
 

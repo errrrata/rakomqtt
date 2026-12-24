@@ -5,6 +5,7 @@ from typing import List, Dict, Any, Optional, Final, Tuple
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
+from rako_mqtt_bridge import buttons
 from rako_mqtt_bridge.const import __version__
 
 _LOGGER = logging.getLogger(__name__)
@@ -257,6 +258,32 @@ class RakoDiscovery:
         # We really do skip room-level config now
         return
 
+    def _room_device(self, room: RakoRoom) -> Dict[str, Any]:
+        return {
+            "identifiers": [f"rako_room_{room.id}"],
+            "name": room.name,
+            "model": f"Rako {room.type}",
+            "manufacturer": "Rako",
+            "sw_version": "rakomqtt",
+            "via_device": f"rako_bridge_{self.rako_bridge_host}",  # Link to bridge as parent device
+        }
+
+    async def _publish_button_config(self, room: RakoRoom) -> None:
+        """Publish an event entity for the wall panels of a room."""
+        await self.publish_config(
+            f"homeassistant/event/rako_room_{room.id}_button/config",
+            {
+                "name": "Wall panel",
+                "unique_id": f"rako_room_{room.id}_button",
+                "device_class": "button",
+                "state_topic": buttons.topic(room.id),
+                "event_types": buttons.event_types({1, 2, 3, 4, *room.scenes} - {0}),
+                "availability_topic": "rako/bridge/status",
+                "qos": 1,
+                "device": self._room_device(room)
+            }
+        )
+
     async def _async_publish_channel_config(self, room: RakoRoom, channel: RakoChannel) -> None:
         """Publish discovery configuration for a specific channel."""
         try:
@@ -277,15 +304,6 @@ class RakoDiscovery:
 
             base_topic = f"rako/room/{room.id}/channel/{channel.id}"
 
-            room_device_info = {
-                "identifiers": [f"rako_room_{room.id}"],
-                "name": room.name,
-                "model": f"Rako {room.type}",
-                "manufacturer": "Rako",
-                "sw_version": "rakomqtt",
-                "via_device": f"rako_bridge_{self.rako_bridge_host}",  # Link to bridge as parent device
-            }
-
             # Replace ~ with actual base topic in type_config
             processed_config = {}
             for key, value in type_config.items():
@@ -299,7 +317,7 @@ class RakoDiscovery:
                 "unique_id": unique_id,
                 "state_topic": f"{base_topic}/state",
                 "command_topic": f"{base_topic}/set",
-                "device": room_device_info,
+                "device": self._room_device(room),
                 **self.BASE_SCHEMA,
                 **processed_config
             }
@@ -364,6 +382,7 @@ class RakoDiscovery:
                         room,
                         RakoChannel(0, "All Channels", "master")
                     )
+                    await self._publish_button_config(room)
                     for channel in room.channels:
                         await self._async_publish_channel_config(room, channel)
                 except Exception as e:

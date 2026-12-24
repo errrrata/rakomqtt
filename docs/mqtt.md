@@ -50,6 +50,17 @@ State examples for everything else:
 
 `cover` is used by channels set up as blinds in other rooms. Lights ignore it.
 
+## Wall panels
+
+`rako/room/R/button` gets a message for each press, not retained:
+
+```json
+{"event_type": "scene_3_double", "channel": 0, "clicks": 2}
+{"event_type": "raise_hold", "channel": 0, "seconds": 2.1}
+```
+
+`rako/bridge/scenes` holds the last scene of each room, used after a restart.
+
 ## Channel 0
 
 A message for channel 0 is applied to every channel in the room. Channel 0 itself is on if any channel is on, with the highest brightness, and off when every channel is known to be off.

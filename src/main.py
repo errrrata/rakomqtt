@@ -16,9 +16,12 @@ from typing import NoReturn, Optional
 
 from rako_mqtt_bridge.config import config_manager, BridgeConfig
 from rako_mqtt_bridge.bridge import RakoMQTTBridge
+from rako_mqtt_bridge.RakoBridge import RakoBridge
 from rako_mqtt_bridge.const import __version__, REQUIRED_PYTHON_VER
 
 _LOGGER = logging.getLogger(__name__)
+
+DISCOVERY_RETRY_SECONDS = 30
 
 
 def validate_python() -> NoReturn | None:
@@ -104,9 +107,15 @@ async def shutdown(signal_received: signal.Signals, loop: asyncio.AbstractEventL
 
 async def run_bridge_with_config(config: BridgeConfig) -> None:
     """Run the RakoMQTT bridge with the given configuration."""
+    host = config.rako_data.bridge_host
+    while not host:
+        host = await RakoBridge.find_bridge() or ""
+        if not host:
+            await asyncio.sleep(DISCOVERY_RETRY_SECONDS)
+
     # Create bridge instance with config
     bridge = RakoMQTTBridge(
-        rako_bridge_host=config.rako_data.bridge_host,
+        rako_bridge_host=host,
         mqtt_host=config.mqtt.broker,
         mqtt_port=config.mqtt.port,
         mqtt_user=config.mqtt.username,

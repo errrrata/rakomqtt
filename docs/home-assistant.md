@@ -46,6 +46,21 @@ Use the normal actions:
 - `transition` does not select a fade time. See [Protocol](protocol.md#fade-rates).
 - A blind's position is an estimate. Read [Blinds](blinds.md#position-is-an-estimate) before building on it.
 
+## Wall panel buttons
+
+Each room has a **Wall panel** event entity, for use as an automation trigger:
+
+| Button | Events |
+|---|---|
+| Scene 1-4, and others the room has | `scene_1_single`, `scene_1_double`, `scene_1_triple` |
+| Off | `off_single`, `off_double`, `off_triple` |
+| Raise, lower | `raise_single`, `raise_double`, `raise_triple`, `raise_hold`, and the same for `lower` |
+
+- Rako still does its own action on every click, so a double press of "scene 3" also sets scene 3.
+- Clicks are reported 0.7 seconds after the last one, to see whether another follows. Four or more count as triple, with the real number in `clicks`.
+- Holding a scene button cannot be detected, and may store a new scene in Rako.
+- Rako does not say which panel was used, only the room and channel.
+
 ## Google Home
 
 With Home Assistant Cloud or your own Google Assistant setup:

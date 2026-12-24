@@ -44,7 +44,6 @@ class BlindsConfig:
 class BridgeConfig:
     """Main bridge configuration."""
     debug: bool = False
-    default_fade_rate: str = "medium"
     mqtt: MQTTConfig = field(default_factory=MQTTConfig)
     rako_data: RakoConfig = field(default_factory=RakoConfig)
     blinds: BlindsConfig = field(default_factory=BlindsConfig)
@@ -134,7 +133,6 @@ class ConfigManager:
             
             self._config = BridgeConfig(
                 debug=addon_config.get('debug', False),
-                default_fade_rate=addon_config.get('default_fade_rate', 'medium'),
                 mqtt=mqtt_config,
                 rako_data=RakoConfig(
                     bridge_host=addon_config.get('rako_bridge_host', ''),
@@ -189,7 +187,6 @@ class ConfigManager:
             
             self._config = BridgeConfig(
                 debug=os.getenv('CONF_debug', 'false').lower() in ('true', '1', 'yes'),
-                default_fade_rate=os.getenv('CONF_defaultFadeRate', 'medium'),
                 mqtt=mqtt_config,
                 rako_data=rako_data,
                 blinds=BlindsConfig(**json.loads(os.getenv('CONF_blinds', '{}').replace('@json ', '')))

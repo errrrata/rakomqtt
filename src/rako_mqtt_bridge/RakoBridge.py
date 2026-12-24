@@ -1,5 +1,5 @@
 import logging
-from enum import IntEnum, Enum
+from enum import Enum
 from typing import Optional, Tuple, Dict, Any, List, Final
 from dataclasses import dataclass
 from functools import lru_cache
@@ -64,9 +64,9 @@ HOLIDAY_MODE_FLAGS: Final[Dict[str, int]] = {
     'STOP_RECORD': 0x03
 }
 
-SCENE_COMMAND_FLAGS: Final[Dict[str, int]] = {
-    'USE_DEFAULT_RATE': 0x01
-}
+# The only documented flag for scenes and levels. Other values make Rako report a
+# level twice, seconds apart
+USE_DEFAULT_RATE: Final[int] = 0x01
 
 SCENE_NUMBER_TO_COMMAND: Final[Dict[int, RakoCommandType]] = {
     1: RakoCommandType.SC1_LEGACY,
@@ -79,24 +79,6 @@ SCENE_NUMBER_TO_COMMAND: Final[Dict[int, RakoCommandType]] = {
 SCENE_COMMAND_TO_NUMBER: Final[Dict[RakoCommandType, int]] = {
     v: k for k, v in SCENE_NUMBER_TO_COMMAND.items()
 }
-
-class RakoFadeRate(IntEnum):
-    """Rako fade rates in seconds."""
-    INSTANT = 0    # No fade
-    FAST = 1      # ~2 seconds
-    MEDIUM = 2    # ~4 seconds
-    SLOW = 3      # ~8 seconds
-    VERY_SLOW = 4 # ~16 seconds
-    EXTRA_SLOW = 5 # ~32 seconds
-
-    @classmethod
-    def from_string(cls, name: str) -> 'RakoFadeRate':
-        """Convert string name to RakoFadeRate."""
-        try:
-            return cls[name.upper()]
-        except KeyError:
-            _LOGGER.warning(f"Invalid fade rate '{name}', using MEDIUM")
-            return cls.MEDIUM
 
 class RakoDeserialisationException(Exception):
     """Exception raised when deserializing Rako messages fails."""
@@ -262,7 +244,6 @@ class RakoCommand:
     scene: Optional[int] = None
     brightness: Optional[int] = None
     command: Optional[RakoCommandType] = None
-    fade_rate: Optional[RakoFadeRate] = None
 
     @staticmethod
     def _rako_command(brightness: int) -> int:
@@ -300,24 +281,6 @@ class RakoCommand:
             else:
                 payload = mqtt_payload_schema.loads(payload_str)
 
-            # Extract transition time if provided (in seconds)
-            transition = payload.get('transition')
-            fade_rate = None
-            if transition is not None:
-                # Map transition time to closest Rako fade rate
-                if transition == 0:
-                    fade_rate = RakoFadeRate.INSTANT
-                elif transition <= 2:
-                    fade_rate = RakoFadeRate.FAST
-                elif transition <= 4:
-                    fade_rate = RakoFadeRate.MEDIUM
-                elif transition <= 8:
-                    fade_rate = RakoFadeRate.SLOW
-                elif transition <= 16:
-                    fade_rate = RakoFadeRate.VERY_SLOW
-                else:
-                    fade_rate = RakoFadeRate.EXTRA_SLOW
-
             if matches['command']:  # Move command matching to first position
                 room_id = int(matches['command'].group(1))
                 channel_id = int(matches['command'].group(2))
@@ -333,8 +296,7 @@ class RakoCommand:
                     return cls(
                         room_id=room_id,
                         channel_id=channel_id,
-                        command=command_map[command_str],
-                        fade_rate=fade_rate
+                        command=command_map[command_str]
                     )
                 else:
                     _LOGGER.warning(f"Unsupported cover command: {command_str}")
@@ -361,8 +323,7 @@ class RakoCommand:
                 return cls(
                     room_id=room_id,
                     channel_id=channel_id,
-                    brightness=brightness,
-                    fade_rate=fade_rate
+                    brightness=brightness
                 )
 
             else:
@@ -380,12 +341,10 @@ class RakoCommand:
             data = [0x00]  # Add a data byte with value 0
         elif self.scene is not None:
             command_type = RakoCommandType.SET_SCENE
-            data = [SCENE_COMMAND_FLAGS['USE_DEFAULT_RATE'], self.scene]
+            data = [USE_DEFAULT_RATE, self.scene]
         else:
             command_type = RakoCommandType.SET_LEVEL
-            # Set fade rate flags in first data byte
-            flags = self.fade_rate.value if self.fade_rate else RakoFadeRate.MEDIUM.value
-            data = [flags, self.brightness]
+            data = [USE_DEFAULT_RATE, self.brightness]
 
         room_high = (self.room_id >> 8) & 0xFF
         room_low = self.room_id & 0xFF
@@ -541,6 +500,16 @@ class RakoBridge:
         else:
             _LOGGER.debug("No level cache entries found")
         return entries
+
+    async def get_scene_cache(self) -> Dict[int, int]:
+        """Last scene of each room. Rako drops rooms that were faded since."""
+        async with self._udp_lock:
+            reply = await udp_query(self.host, self.port, bytes([0x51, 0x01]), timeout=DEFAULT_TIMEOUT)
+        if not reply or reply[0] != 0x43:
+            return {}
+        records = reply[2:1 + reply[1]]
+        return {(records[i] & 0x03) << 8 | records[i + 1]: records[i] >> 2 & 0x0F
+                for i in range(0, len(records) - 1, 2)}
 
     @classmethod
     async def find_bridge(cls) -> Optional[str]:

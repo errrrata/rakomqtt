@@ -10,7 +10,7 @@ Timestamps use the container's `TZ`, which may differ from your local time.
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| Container is "unhealthy" but works | Old compose file with a `pgrep` healthcheck | Remove the `healthcheck` block |
+| Container is "unhealthy" but works | Old compose file with a `pgrep` healthcheck | Remove the `healthcheck` block, the image has its own |
 | Container keeps restarting, `Rako bridge host is required` | `bridge_host` is empty | Set the bridge's address |
 | `Bridge connectivity test failed` | Rako bridge is unreachable | Open `http://RAKO_BRIDGE/rako.xml` from the host |
 | No entities appear | Discovery failed, or a different broker | Check the log for `Discovery configuration completed` and compare broker settings |

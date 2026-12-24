@@ -20,6 +20,7 @@ Home Assistant <-> MQTT broker <-> rakomqtt <-> Rako bridge <-> dimmers, blinds,
 | `rako_mqtt_bridge/RakoBridge.py` | Rako messages: decode, encode, send |
 | `rako_mqtt_bridge/discovery.py` | Home Assistant discovery and type mapping |
 | `rako_mqtt_bridge/blinds.py` | Moves blinds and estimates their position |
+| `rako_mqtt_bridge/buttons.py` | Wall panel presses as events |
 | `rako_mqtt_bridge/channel_manager.py` | State of lights and switches, and of whole rooms |
 | `rako_mqtt_bridge/model.py` | Validates command payloads |
 | `rako_mqtt_bridge/config.py` | Environment and add-on settings |
@@ -29,15 +30,16 @@ Home Assistant <-> MQTT broker <-> rakomqtt <-> Rako bridge <-> dimmers, blinds,
 
 ## Tests
 
-Without installing anything, using the built image:
+Without installing anything:
 
 ```bash
+docker build --target test -t rakomqtt:test .
 docker run --rm --memory 256m --cpus 1 --network none \
   -v "$PWD:/repo:ro" -w /repo -e PYTHONDONTWRITEBYTECODE=1 \
-  --entrypoint python rakomqtt -m pytest -p no:cacheprovider
+  --entrypoint python rakomqtt:test -m pytest -p no:cacheprovider
 ```
 
-Or with Python 3.12: `pip install -r requirements.txt && pytest`.
+Or with Python 3.12: `pip install -r requirements-dev.txt && pytest`.
 
 ### End-to-end test
 

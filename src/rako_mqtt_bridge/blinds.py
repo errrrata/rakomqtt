@@ -42,8 +42,9 @@ class Blind:
     # blind reaches the end, until a stop or the module's own timeout
     powered: Optional[int] = None
     powered_since: float = 0.0
+    stopped_at: float = float("-inf")  # When we last switched a running motor off
     updates: Optional[asyncio.Task[None]] = None
-    move: Optional[asyncio.Task[None]] = None
+    move: Optional[asyncio.Task[bool] | asyncio.Task[None]] = None
     move_direction: int = 0  # What the move above last asked for
 
     def current(self) -> Optional[float]:
@@ -117,7 +118,8 @@ class BlindController:
         """Stop blinds on their way to a position, as nothing else will after we exit."""
         for blinds in self._rooms.values():
             for blind in blinds.values():
-                if blind.move:
+                # Shutting down cancels the move first. A plain open or close is done
+                if blind.move and (blind.move.cancelled() or not blind.move.done()):
                     self._cancel_move(blind)
                     await self._send_stop(blind.room_id, blind.channel_id)
                     await self._set_direction(blind, 0)
@@ -161,14 +163,20 @@ class BlindController:
             blind.move = asyncio.create_task(self._move_to(blind, position))
 
     async def _run(self, room_id: int, channel_id: int, direction: int) -> None:
-        for blind in self._targets(room_id, channel_id):
+        blinds = self._targets(room_id, channel_id)
+        for blind in blinds:
             self._cancel_move(blind)
-        await self._send_fade(room_id, channel_id, direction)
+        # In the background, so that other blinds do not wait for the pause
+        move = asyncio.create_task(self._send_fade(room_id, channel_id, direction))
+        for blind in blinds:
+            blind.move = move
 
     async def _send_stop(self, room_id: int, channel_id: int) -> None:
+        running = [blind for blind in self._targets(room_id, channel_id) if blind.powered != 0]
         if await self._send(RakoCommand(room_id, channel_id, scene=SCENE_STOP)):
-            for blind in self._targets(room_id, channel_id):
+            for blind in running:
                 blind.powered = 0
+                blind.stopped_at = time.monotonic()
 
     async def _send_fade(self, room_id: int, channel_id: int, direction: int) -> bool:
         blinds = self._targets(room_id, channel_id)
@@ -177,9 +185,14 @@ class BlindController:
             for blind in blinds:
                 blind.move_direction = 0
             await self._send_stop(room_id, channel_id)
-            await asyncio.sleep(CHANGEOVER_SECONDS)
+        pause = max(blind.stopped_at for blind in blinds) + CHANGEOVER_SECONDS - time.monotonic()
+        if pause > 0:
+            await asyncio.sleep(pause)
         for blind in blinds:
             blind.move_direction = direction
+        return await asyncio.shield(self._press(room_id, channel_id, direction))
+
+    async def _press(self, room_id: int, channel_id: int, direction: int) -> bool:
         command = RakoCommandType.FADE_UP if direction == UP else RakoCommandType.FADE_DOWN
         sent = await self._send(RakoCommand(room_id, channel_id, command=command))
         # Rako ignores the next fade unless this one is released

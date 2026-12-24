@@ -56,7 +56,19 @@ Same layout, starting with `0x53` (`S`).
 
 For SET_SCENE and SET_LEVEL, flags bit 0 means "use the default fade rate". The other bits are reserved and should be 0. There is **no** way to choose a fade time per command; it is set in the dimmer.
 
-The code puts its own fade number (0-5) in this byte. In effect 1, 3 and 5 select the default rate, and 2 and 4 set reserved bits.
+The code always sends 1. *Observed:* with other values, a level is often reported a second time, up to 5 seconds later, which briefly showed outdated states.
+
+### Wall panel messages
+
+*Observed* on two panel types, and used to tell presses from echoes of commands:
+
+| Press | Command | Length byte |
+|---|---|---|
+| Scene or off | 0x31 SET_SCENE | 10 (echo of a command: 7) |
+| Scene or off | 0x33, last data byte is the scene | 8 |
+| Raise, lower | 0x32 FADE, then 0x0F STOP on release | 9, then 5 |
+
+Every quick click arrives as its own message.
 
 ## Scene cache
 

@@ -9,8 +9,8 @@ See [Blinds](blinds.md#position-is-an-estimate).
 
 ## Wrong values
 
-### Changes made while the bridge is stopped are missed
-Home Assistant keeps the last state it was sent until the next change. The Rako bridge's scene cache cannot fill the gap safely: it holds the last scene, not levels set afterwards. When checked, it said "off" for two lights that were on.
+### Some changes made while the bridge is stopped are missed
+After a restart, a scene is shown if it differs from the room's last known scene. Single levels, wall fades, blinds and a repeat of the same scene cannot be detected, because Rako does not store them.
 
 ### Light level after a fade is a guess
 Holding a fade button reports only the direction, so a light shows 100% after fading up. Its real level is unknown until the next scene or level.
@@ -18,13 +18,11 @@ Holding a fade button reports only the direction, so a light shows 100% after fa
 ## Missing or without effect
 
 - **Fade settings:** `CONF_defaultFadeRate` and `transition` do not choose a fade time. Rako's protocol has no such option.
-- **Finding the Rako bridge automatically:** an empty `bridge_host` stops the program.
 - **Checksums:** received messages are not checked. The rule is in [Protocol](protocol.md#checksum).
 
 ## Minor
 
 - Versions before December 2026 published to channels that do not exist, and those retained topics stay on the broker. They are harmless.
-- The Docker image includes test and lint tools.
 
 ## Add-on packaging
 

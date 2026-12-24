@@ -48,6 +48,7 @@ class Motor:
 
 motors = {1: Motor(), 2: Motor()}
 ignore_next = threading.Event()
+scenes = {5: 0}  # Last scene of each room
 
 
 class Web(BaseHTTPRequestHandler):
@@ -70,7 +71,12 @@ def status(room: int, channel: int, command: int, *data: int) -> None:
 def serve_udp() -> None:
     while True:
         data, sender = udp.recvfrom(256)
-        if data[:1] == b"Q":
+        if data[:1] == b"D":
+            udp.sendto(b"DRAKOBRIDGE", sender)
+        elif data[:2] == b"Q\x01":
+            records = b"".join(bytes([scene << 2, room]) for room, scene in scenes.items())
+            udp.sendto(bytes([0x43, len(records) + 1]) + records + bytes([-sum(records) % 256]), sender)
+        elif data[:1] == b"Q":
             records = b"".join(bytes([4, 0x80, 5, c, *levels]) for c, levels in LEVELS.items())
             udp.sendto(b"\x58" + records + bytes([-sum(records) % 256]), sender)
         elif data[:1] == b"R":
@@ -213,6 +219,27 @@ time.sleep(1)
 action("cover.stop_cover", LEFT)
 expect_commands("and stops again", [(7, 1, SCENE)])
 
+def expect_event(name: str, entity: str, wanted: str) -> None:
+    seen = f"ha/event/{entity}/event_type"
+    check(name, wait(lambda: topics.get(seen) == json.dumps(wanted) or topics.get(seen) == wanted, 5), topics.get(seen))
+
+
+# Captured from real wall panels
+for number, clicks in enumerate(("single", "double", "triple"), 1):
+    for _ in range(number):
+        status(5, 0, SCENE, 1, 3, 0, 0, 0)
+        time.sleep(0.3)
+    expect_event(f"wall panel {clicks} click", "study_wall_panel", f"scene_3_{clicks}")
+status(5, 0, 0x33, 128, 255, 0)
+expect_event("wall panel off, other panel type", "study_wall_panel", "off_single")
+status(5, 0, FADE, 0x80, 0, 0, 0)
+time.sleep(1.2)
+status(5, 0, STOP)
+expect_event("wall panel hold", "study_wall_panel", "raise_hold")
+status(5, 0, SCENE, 1, 2)  # Echo of a command, not a panel
+time.sleep(1.5)
+expect_event("commands are not taken for presses", "study_wall_panel", "raise_hold")
+
 # Captured from a real wall panel: 0xFF, then FADE, then STOP on release
 status(7, 2, SCENE, 1, 3)  # Switch the motor off first, it was closed a moment ago
 status(7, 2, 0xFF)
@@ -249,10 +276,14 @@ action("cover.close_cover", LEFT)
 time.sleep(TRAVEL + 2)
 action("cover.set_cover_position", LEFT, position=95)
 wait(lambda: 30 < motors[1].position() < 90, 8)
+status(5, 0, SCENE, 1, 0)
+expect_state("light is off before the restart", LAMP, "off")
 print("RESTART_BRIDGE", flush=True)
 wait(lambda: topics.get("rako/bridge/status") == "offline", 20)
+scenes[5] = 1  # Someone turns the room on while the bridge is stopped
 wait(lambda: topics.get("rako/bridge/status") == "online", 20)
-time.sleep(2)
+expect_state("a scene set while the bridge was stopped is shown", LAMP, "on")
+time.sleep(1)
 before = motors[1].position()
 check("a restart does not leave a blind running", motors[1].direction == 0 and 12 < before < 92, before)
 expect_position("and its position is kept", LEFT, before)

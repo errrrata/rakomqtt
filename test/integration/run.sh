@@ -33,7 +33,7 @@ if wait_for HA_READY 200; then
   docker run -d --name "$ID-bridge" --network "$ID" --network-alias rakomqtt --memory 256m --cpus 1 \
     -e 'CONF_mqtt=@json {"broker":"broker"}'  \
     -e 'CONF_rakoData=@json {"bridge_host":"rako"}' -e 'CONF_blinds=@json {"default_travel_time":6}' "$IMAGE" >/dev/null
-  wait_for RESTART_BRIDGE 200 && docker restart -t 5 "$ID-bridge" >/dev/null
+  wait_for RESTART_BRIDGE 200 && docker inspect -f 'bridge is {{.State.Health.Status}}' "$ID-bridge" && docker stop -t 5 "$ID-bridge" >/dev/null && sleep 3 && docker start "$ID-bridge" >/dev/null
   wait_for RESTART_BROKER 80 && docker stop -t 2 "$ID-broker" >/dev/null && sleep 4 && docker start "$ID-broker" >/dev/null
 fi
 RESULT=$(timeout 90 docker wait "$ID-rako")

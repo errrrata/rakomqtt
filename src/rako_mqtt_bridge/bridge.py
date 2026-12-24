@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+from pathlib import Path
 from typing import Optional, List, Tuple, Dict, Any, Final
 from collections.abc import AsyncIterator
 import socket
@@ -10,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import paho.mqtt.client as mqtt
 
 from rako_mqtt_bridge.blinds import BlindController
+from rako_mqtt_bridge.buttons import ButtonWatcher
 from rako_mqtt_bridge.config import BlindsConfig
 from rako_mqtt_bridge.RakoBridge import RakoBridge, RakoCommand, RakoCommandType
 from rako_mqtt_bridge.discovery import RakoDiscovery, RakoRoom, is_blind
@@ -146,6 +148,11 @@ class AsyncioMQTTClient:
         except asyncio.TimeoutError:
             raise TimeoutError(f"Timeout waiting for MQTT connection to {self.host}")
 
+# Touched every minute while connected, checked by the Docker healthcheck
+ALIVE_FILE = Path("/tmp/rakomqtt-alive")
+SCENES_TOPIC = "rako/bridge/scenes"
+
+
 class RakoMQTTBridge:
     MQTT_TOPICS: Final[List[Tuple[str, int]]] = [
         ("rako/room/+/channel/+/set", 1),
@@ -177,6 +184,29 @@ class RakoMQTTBridge:
             travel_times=blinds.travel_times,
             default_travel_time=blinds.default_travel_time
         )
+
+        self.buttons = ButtonWatcher(self._publish_event)
+        self._saved_scenes: asyncio.Queue[Dict[str, int]] = asyncio.Queue()
+
+    async def _publish_event(self, topic: str, payload: str) -> None:
+        await self.mqtt_client.publish(topic, payload, qos=1, retain=False)
+
+    async def _catch_up(self, scenes: Dict[int, int]) -> None:
+        """Show scenes that were set while this program was not running.
+
+        Rako keeps the last scene of a room, not its level. So it is only used
+        when it differs from the one saved before.
+        """
+        try:
+            saved = await asyncio.wait_for(self._saved_scenes.get(), timeout=3)
+        except asyncio.TimeoutError:
+            return  # First run
+        for room_id, scene in scenes.items():
+            if saved.get(str(room_id)) not in (None, scene) and not self.blinds.has(room_id, 0):
+                _LOGGER.info(f"Room {room_id} was set to scene {scene} while the bridge was stopped")
+                await self.channel_manager.publish_channel_state(room_id, 0, {
+                    "state": "ON" if scene else "OFF", "brightness": 255 if scene else 0, "scene": scene
+                })
 
     async def _publish_state(self, topic: str, payload: str) -> None:
         await self.mqtt_client.publish(topic, payload, qos=1, retain=True)
@@ -212,6 +242,7 @@ class RakoMQTTBridge:
         """Publish the stored level of each scene when it changes."""
         _LOGGER.info("Starting level cache monitoring")
         last_cache_state = {}
+        last_scenes: Optional[Dict[int, int]] = None
         
         while True:
             try:
@@ -248,6 +279,14 @@ class RakoMQTTBridge:
                                     retain=True
                                 )
                         
+                scenes = await self.rako_bridge.get_scene_cache()
+                if scenes:
+                    if last_scenes is None:
+                        await self._catch_up(scenes)
+                    if scenes != last_scenes:
+                        await self._publish_state(SCENES_TOPIC, json.dumps(scenes))
+                        last_scenes = scenes
+
                 # Only update state if we had changes
                 if current_cache_state != last_cache_state:
                     last_cache_state = current_cache_state
@@ -284,6 +323,7 @@ class RakoMQTTBridge:
                     continue
                     
                 _LOGGER.debug(f"Received UDP data: {list(data)}")
+                await self.buttons.handle(list(data))
                 processed = RakoBridge.process_udp_bytes(list(data))
                 
                 if processed:
@@ -304,6 +344,7 @@ class RakoMQTTBridge:
             await self.mqtt_client.subscribe(topic, qos)
         for topic in self.blinds.topics():
             self.mqtt_client.client.subscribe(topic, 1)
+        self.mqtt_client.client.subscribe(SCENES_TOPIC, 1)
 
         while True:
             _LOGGER.debug("Waiting for MQTT message...")
@@ -318,6 +359,13 @@ class RakoMQTTBridge:
                 """)
 
             try:
+                if message.topic == SCENES_TOPIC:
+                    # Saved by an earlier run, wanted once at startup
+                    if message.retain:
+                        self._saved_scenes.put_nowait(json.loads(message.payload))
+                    self.mqtt_client.client.unsubscribe(SCENES_TOPIC)
+                    continue
+
                 match = re.fullmatch(r"rako/room/(\d+)/channel/(\d+)/(command|position|state)", message.topic)
                 if match and self.blinds.has(int(match[1]), int(match[2])):
                     await self._handle_blind_message(int(match[1]), int(match[2]), match[3], message)
@@ -345,7 +393,6 @@ class RakoMQTTBridge:
                             'command_type': rako_command.command.name if rako_command.command else 'level_set',
                             'brightness': rako_command.brightness,
                             'scene': rako_command.scene,
-                            'fade_rate': rako_command.fade_rate.name if rako_command.fade_rate else None,
                             'mqtt_topic': message.topic
                         }
                     )
@@ -428,6 +475,8 @@ class RakoMQTTBridge:
                     qos=1,
                     retain=True
                 )
+                if self.mqtt_client.client.is_connected():
+                    ALIVE_FILE.touch()
                 await asyncio.sleep(60)
             except Exception as e:
                 _LOGGER.error(f"Error in availability maintenance: {e}", exc_info=True)
