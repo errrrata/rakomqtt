@@ -5,7 +5,7 @@ import json
 import pytest
 
 from rako_mqtt_bridge.blinds import BlindController
-from rako_mqtt_bridge.RakoBridge import RakoCommand
+from rako_mqtt_bridge.RakoBridge import RakoCommand, RakoCommandType
 
 
 @pytest.mark.parametrize(("saved", "position"), [
@@ -28,3 +28,30 @@ def test_restored_position(saved: dict[str, object], position: int | None) -> No
     asyncio.run(blinds.restore(7, 1, saved))
     state = published.get("rako/room/7/channel/1/state", {})
     assert state.get("position") == position
+
+
+def test_repeated_press_while_starting() -> None:
+    """Rako takes a moment to answer. Presses in that time must not send more."""
+    sent: list[RakoCommandType | int | None] = []
+    states: list[str] = []
+
+    async def publish(topic: str, payload: str) -> None:
+        if topic.endswith("/channel/1/state"):
+            states.append(json.loads(payload)["cover"])
+
+    async def send(command: RakoCommand) -> bool:
+        sent.append(command.command or command.scene)
+        await asyncio.sleep(0.02)
+        return True
+
+    async def run() -> None:
+        blinds = BlindController(publish, send, {}, 30)
+        blinds.add(7, 1)
+        for _ in range(3):
+            await blinds.close(7, 1)
+            assert states[0] == "closing"
+            await asyncio.sleep(0.005)
+        await asyncio.sleep(0.1)
+
+    asyncio.run(run())
+    assert sent == [3, RakoCommandType.FADE_DOWN, RakoCommandType.STOP]
