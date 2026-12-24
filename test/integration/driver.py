@@ -28,7 +28,10 @@ births: list[str] = []  # Live Home Assistant status messages
 
 
 class Motor:
-    """A blind that keeps going after the button is released, until scene 3 or the end."""
+    """A blind that keeps going after the button is released, until scene 3 or the end.
+
+    It stays powered at the end. The opposite direction then only switches it off.
+    """
 
     def __init__(self) -> None:
         self.start, self.direction, self.since = 40.0, 0, 0.0
@@ -38,6 +41,8 @@ class Motor:
         return min(100.0, max(0.0, self.start + moved))
 
     def drive(self, direction: int) -> None:
+        if direction == -self.direction:
+            direction = 0
         self.start, self.direction, self.since = self.position(), direction, time.monotonic()
 
 
@@ -174,14 +179,15 @@ action("light.turn_on", LAMP)
 expect_commands("a lost command is sent again", [(5, 1, SET_LEVEL)])
 
 action("cover.close_cover", BOTH)
-expect_commands("close sends down, release", [(7, 0, DOWN), (7, 0, STOP)])
+# Nothing is known about the blinds yet, so they are stopped first
+expect_commands("close sends stop, down, release", [(7, 0, SCENE), (7, 0, DOWN), (7, 0, STOP)])
 expect_state("blind shows closing", LEFT, "closing")
 time.sleep(TRAVEL)
 expect_state("blind shows closed at the end", LEFT, "closed")
 expect_state("room shows closed", BOTH, "closed")
 
 action("cover.set_cover_position", LEFT, position=30)
-expect_commands("position moves up, then stops", [(7, 1, UP), (7, 1, STOP), (7, 1, SCENE)])
+expect_commands("position stops, moves up, then stops", [(7, 1, SCENE), (7, 1, UP), (7, 1, STOP), (7, 1, SCENE)])
 time.sleep(1)
 check("blind really is at 30", abs(motors[1].position() - 30) <= 8, motors[1].position())
 expect_position("blind shows 30", LEFT, 30)
@@ -196,6 +202,16 @@ expect_commands("stop sends the stop scene only", [(7, 1, SCENE)])
 time.sleep(1)
 check("blind really stopped part way", motors[1].direction == 0 and 35 < motors[1].position() < 90, motors[1].position())
 expect_position("shown position matches the blind", LEFT, motors[1].position())
+
+action("cover.open_cover", LEFT)
+expect_commands("after a stop, open needs no extra stop", [(7, 1, UP), (7, 1, STOP)])
+time.sleep(1)
+action("cover.close_cover", LEFT)
+expect_commands("changing direction stops first", [(7, 1, SCENE), (7, 1, DOWN), (7, 1, STOP)])
+check("blind really goes down", wait(lambda: motors[1].direction == -1, 2), motors[1].direction)
+time.sleep(1)
+action("cover.stop_cover", LEFT)
+expect_commands("and stops again", [(7, 1, SCENE)])
 
 # Captured from a real wall panel: 0xFF, then FADE, then STOP on release
 status(7, 2, 0xFF)
@@ -221,7 +237,7 @@ wait(lambda: topics.get("rako/bridge/status") == "offline", 20)
 wait(lambda: topics.get("rako/bridge/status") == "online", 20)
 time.sleep(2)
 action("cover.set_cover_position", LEFT, position=10)
-expect_commands("position survives a restart", [(7, 1, DOWN), (7, 1, STOP), (7, 1, SCENE)])
+expect_commands("position survives a restart", [(7, 1, SCENE), (7, 1, DOWN), (7, 1, STOP), (7, 1, SCENE)])
 time.sleep(1)
 check("and is still right", abs(motors[1].position() - 10) <= 8, (before, motors[1].position()))
 

@@ -21,6 +21,8 @@ DOWN = -1
 SCENE_OPEN = 2
 SCENE_STOP = 3
 SCENE_CLOSE = 4
+# Time the module needs between switching off one direction and starting the other
+CHANGEOVER_SECONDS = 1.0
 
 Publish = Callable[[str, str], Awaitable[None]]
 Send = Callable[[RakoCommand], Awaitable[bool]]
@@ -34,6 +36,9 @@ class Blind:
     position: Optional[float] = None  # 0 closed, 100 open, None unknown
     direction: int = 0
     moving_since: float = 0.0
+    # Direction the motor is switched to, None if unknown. It stays on after the
+    # blind reaches the end, until a stop or the module's own timeout
+    powered: Optional[int] = None
     updates: Optional[asyncio.Task[None]] = None
     move: Optional[asyncio.Task[None]] = None
     move_direction: int = 0  # What the move above last asked for
@@ -112,6 +117,7 @@ class BlindController:
         for blind in self._targets(room_id, channel_id):
             if direction != blind.move_direction:
                 self._cancel_move(blind)
+            blind.powered = direction
             await self._set_direction(blind, direction)
 
     async def open(self, room_id: int, channel_id: int) -> None:
@@ -123,7 +129,7 @@ class BlindController:
     async def stop(self, room_id: int, channel_id: int) -> None:
         for blind in self._targets(room_id, channel_id):
             self._cancel_move(blind)
-        await self._send(RakoCommand(room_id, channel_id, scene=SCENE_STOP))
+        await self._send_stop(room_id, channel_id)
 
     async def set_position(self, room_id: int, channel_id: int, position: int) -> None:
         if position in (0, 100):
@@ -138,7 +144,21 @@ class BlindController:
             self._cancel_move(blind)
         await self._send_fade(room_id, channel_id, direction)
 
+    async def _send_stop(self, room_id: int, channel_id: int) -> None:
+        if await self._send(RakoCommand(room_id, channel_id, scene=SCENE_STOP)):
+            for blind in self._targets(room_id, channel_id):
+                blind.powered = 0
+
     async def _send_fade(self, room_id: int, channel_id: int, direction: int) -> bool:
+        blinds = self._targets(room_id, channel_id)
+        if any(blind.powered not in (0, direction) for blind in blinds):
+            # Otherwise this would only switch off the other direction
+            for blind in blinds:
+                blind.move_direction = 0
+            await self._send_stop(room_id, channel_id)
+            await asyncio.sleep(CHANGEOVER_SECONDS)
+        for blind in blinds:
+            blind.move_direction = direction
         command = RakoCommandType.FADE_UP if direction == UP else RakoCommandType.FADE_DOWN
         sent = await self._send(RakoCommand(room_id, channel_id, command=command))
         # Rako ignores the next fade unless this one is released
@@ -149,14 +169,14 @@ class BlindController:
         position = blind.current()
         if position is None:
             # Find out where it is by running to the nearest end first
-            direction = blind.move_direction = UP if target >= 50 else DOWN
+            direction = UP if target >= 50 else DOWN
             if not await self._send_fade(blind.room_id, blind.channel_id, direction):
                 return
             await self._set_direction(blind, direction)
             await asyncio.sleep(blind.travel_time + 1)
             position = 100.0 if direction == UP else 0.0
         if round(position) != target:
-            direction = blind.move_direction = UP if target > position else DOWN
+            direction = UP if target > position else DOWN
             if not await self._send_fade(blind.room_id, blind.channel_id, direction):
                 return
             await self._set_direction(blind, direction)
@@ -164,7 +184,7 @@ class BlindController:
             if position is not None:
                 await asyncio.sleep(max(0.0, (target - position) * direction / 100 * blind.travel_time))
         blind.move = None  # Rako's reply to our own stop must not cancel this
-        await self._send(RakoCommand(blind.room_id, blind.channel_id, scene=SCENE_STOP))
+        await self._send_stop(blind.room_id, blind.channel_id)
 
     @staticmethod
     def _cancel_move(blind: Blind) -> None:
