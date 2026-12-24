@@ -8,6 +8,7 @@
 |---|---|
 | `rako/room/R/channel/C/set` | JSON, below |
 | `rako/room/R/channel/C/command` | `OPEN`, `CLOSE` or `STOP` |
+| `rako/room/R/channel/C/position` | 0-100, blinds only |
 
 Fields for `/set`:
 
@@ -15,13 +16,14 @@ Fields for `/set`:
 |---|---|---|
 | `state` | `ON`, `OFF` | `ON` without `brightness` means 255 |
 | `brightness` | 0-255 | |
+| `scene` | 0-16 | 0 is off. Used instead of the other fields |
 | `transition` | whole seconds | Accepted, but does not set a fade time |
 
 ```json
 {"state": "ON", "brightness": 128}
 ```
 
-Unknown fields, including `scene` and `position`, cause the whole message to be rejected.
+Unknown fields, including `position`, cause the whole message to be rejected.
 
 ## State (published, retained)
 
@@ -33,18 +35,21 @@ Unknown fields, including `scene` and `position`, cause the whole message to be 
 | `homeassistant/<type>/rako_room_R_channel_C/config` | Home Assistant discovery, sent at startup |
 | `homeassistant/device/rako_bridge/config` | The Rako bridge device and its connection sensor |
 
-State examples:
+Blinds publish `{"cover": "opening", "position": 40}`, where `cover` is `opening`, `closing`, `open` or `closed`. `position` is left out while unknown.
+
+State examples for everything else:
 
 | Event | Payload |
 |---|---|
-| Level or scene | `{"state": "ON", "brightness": 192}` |
+| Level | `{"state": "ON", "brightness": 192}` |
+| Scene | `{"state": "ON", "brightness": 200, "scene": 2}`, with the level set in Rako for that channel |
 | Off | `{"state": "OFF", "brightness": 0}` |
 | Fade up | `{"state": "ON", "brightness": 255, "action": "opening", "cover": "opening"}` |
 | Fade down | `{"state": "ON", "brightness": 0, "action": "closing", "cover": "closing"}` |
 | Stop | The previous state with `"action": "stopped"`; `cover` becomes `open` or `closed`. Not sent if no state is known yet |
 
-These are sent for lights and blinds alike. Home Assistant covers read only `cover`.
+`cover` is used by channels set up as blinds in other rooms. Lights ignore it.
 
 ## Channel 0
 
-A change on channel 0 is copied to channels 1-10 of that room, whether or not they exist. In the other direction, a change on one channel can update channel 0 with the brightest channel's level.
+A message for channel 0 is applied to every channel in the room. Channel 0 itself is on if any channel is on, with the highest brightness, and off when every channel is known to be off.

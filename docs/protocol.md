@@ -103,4 +103,4 @@ There is no authentication on these.
 
 ## Telnet
 
-Text commands on port 9761, described in the RS232 command summary. Rasoft uses the same port, so only one can be connected. Rako documents one command per line, for example `ROOM 5`, `CHANNEL 1`, `SCENE 3`. The code's comma-separated format (`ROOM05,CHANNEL01,SCENE03`) is not in that document.
+Text commands on port 9761, described in the RS232 command summary. Rasoft uses the same port, so only one can be connected. Rako documents one command per line, for example `ROOM 5`, `CHANNEL 1`, `SCENE 3`. This project does not use telnet.

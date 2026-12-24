@@ -111,7 +111,7 @@ async def run_bridge_with_config(config: BridgeConfig) -> None:
         mqtt_port=config.mqtt.port,
         mqtt_user=config.mqtt.username,
         mqtt_password=config.mqtt.password,
-        default_fade_rate=config.default_fade_rate
+        blinds=config.blinds
     )
     
     try:

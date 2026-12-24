@@ -28,6 +28,8 @@ services:
       - CONF_debug=${DEBUG:-false}
       - CONF_mqtt=@json {"broker":"${MQTT_HOST:?set MQTT_HOST}","port":${MQTT_PORT:-1883},"username":"${MQTT_USER:-}","password":"${MQTT_PASSWORD:-}"}
       - CONF_rakoData=@json {"bridge_host":"${RAKO_BRIDGE_HOST:?set RAKO_BRIDGE_HOST}"}
+      # Seconds from fully open to fully closed, by "room/channel"
+      - CONF_blinds=@json {"default_travel_time":30,"travel_times":{}}
       - TZ=${TZ:-UTC}
     logging:
       driver: json-file
@@ -49,6 +51,7 @@ Notes:
 |---|---|---|
 | `CONF_mqtt` | yes | `@json` object with `broker`, `port`, `username`, `password` |
 | `CONF_rakoData` | yes | `@json` object with `bridge_host`, the Rako bridge's IP address or name |
+| `CONF_blinds` | for blinds | `@json` object with `default_travel_time` (30 if absent) and `travel_times`. See [Blinds](blinds.md#position-is-an-estimate) |
 | `CONF_debug` | no | `true` logs every message. This is very noisy |
 
 If `CONF_mqtt` is absent, `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER` and `MQTT_PASSWORD` are used. If `CONF_rakoData` is absent, `RAKO_BRIDGE_HOST` is used.

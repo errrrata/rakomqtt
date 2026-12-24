@@ -44,9 +44,17 @@ Use the normal actions:
 ```
 
 - `transition` does not select a fade time. See [Protocol](protocol.md#fade-rates).
-- `cover.stop_cover` normally sends the **opposite direction**, not a plain stop. Read [Blinds](blinds.md) before using it.
-- A cover's state is a best guess. Read [Blinds](blinds.md#state) before using it as a condition.
-- Covers have no position, so `cover.set_cover_position` is not available.
+- A blind's position is an estimate. Read [Blinds](blinds.md#position-is-an-estimate) before building on it.
+
+## Google Home
+
+With Home Assistant Cloud or your own Google Assistant setup:
+
+1. Share the blinds: **Settings > Voice assistants > Expose**, and turn on Google Assistant for each blind.
+2. Say "Hey Google, sync my devices". This is needed after new blinds are shared, and after updating from a version before December 2026, because blinds gained a position.
+3. Try "close the lounge blinds" and "set the lounge blinds to 50 percent".
+
+Share either the "(All)" entity or the single blinds of a room, not both, or Google may ask which one you mean. Do not share relays that only look like blinds, such as valves.
 
 ## Remove an old entity
 

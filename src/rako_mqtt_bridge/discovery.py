@@ -42,6 +42,24 @@ class RakoRoom:
     channels: List[RakoChannel] = field(default_factory=list)
 
 
+# Rooms of these types hold real motors. Rako setups also use the "Blinds"
+# channel type for other relays, such as garden lights or valves
+BLIND_ROOM_TYPES: Final[Tuple[str, ...]] = ("blinds", "curtain", "curtains")
+
+BLIND_POSITION_CONFIG: Final[Dict[str, Any]] = {
+    "position_topic": "~/state",
+    "position_template": "{{ value_json.position | default('') }}",
+    "set_position_topic": "~/position"
+}
+
+
+def is_blind(room: RakoRoom, channel: RakoChannel) -> bool:
+    """Whether a channel is a motor that can be stopped and positioned."""
+    channel_type = channel.type if channel.type != "default" else room.type
+    return (room.type.lower() in BLIND_ROOM_TYPES
+            and RakoDeviceType.get_mapping(channel_type)[0] == "cover")
+
+
 class RakoDeviceType:
     """Mapping between Rako and Home Assistant device types."""
     
@@ -75,6 +93,17 @@ class RakoDeviceType:
         }),
         "blinds": ("cover", {
             "device_class": "blind",
+            "command_topic": "~/command",
+            "payload_open": "OPEN",
+            "payload_close": "CLOSE",
+            "payload_stop": "STOP",
+            # Only fades say which way a blind went. Other messages are ignored
+            "value_template": "{{ value_json.cover | default('') }}",
+            # The state is a best guess, so keep both direction buttons enabled
+            "optimistic": True
+        }),
+        "curtain": ("cover", {
+            "device_class": "curtain",
             "command_topic": "~/command",
             "payload_open": "OPEN",
             "payload_close": "CLOSE",
@@ -242,6 +271,8 @@ class RakoDiscovery:
                 display_name = f"{channel.name}"
 
             ha_type, type_config = RakoDeviceType.get_mapping(device_type)
+            if room.type.lower() in BLIND_ROOM_TYPES and ha_type == "cover":
+                type_config = {**type_config, **BLIND_POSITION_CONFIG}
             unique_id = f"rako_room_{room.id}_channel_{channel.id}"
 
             base_topic = f"rako/room/{room.id}/channel/{channel.id}"
@@ -284,8 +315,8 @@ class RakoDiscovery:
             _LOGGER.error(f"Failed to publish channel config: {e}")
             raise
 
-    async def async_publish_discovery_configs(self) -> None:
-        """Query Rako bridge and publish discovery info for all devices."""
+    async def async_publish_discovery_configs(self) -> List[RakoRoom]:
+        """Query Rako bridge, publish discovery info for all devices and return the rooms."""
         _LOGGER.info(f"Starting discovery for Rako bridge at {self.rako_bridge_host}")
 
         try:
@@ -340,6 +371,7 @@ class RakoDiscovery:
                     continue
 
             _LOGGER.info("Discovery configuration completed successfully")
+            return rooms
 
         except Exception as e:
             _LOGGER.error(f"Failed to complete discovery: {e}", exc_info=True)

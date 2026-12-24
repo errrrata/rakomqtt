@@ -1,68 +1,40 @@
 # Blinds and curtains
 
-## Current behaviour
+This applies to rooms whose type in Rasoft is Blinds or Curtain. Channels set to "Blinds" in other rooms, such as garden lights or valves, only get plain open and close.
 
-| Action in Home Assistant | What the bridge sends |
+## What is sent
+
+| Action in Home Assistant | Sent to Rako |
 |---|---|
 | Open | `FADE_UP`, then `STOP` |
 | Close | `FADE_DOWN`, then `STOP` |
-| Stop, after an open or close from Home Assistant | The **opposite** `FADE`, then `STOP` |
-| Stop, otherwise | `STOP` |
+| Stop | Scene 3 |
+| Set position | Open or close, then scene 3 at the right moment |
 
-### State
+- `STOP` means "fade button released". It does not stop the motor, but without it Rako ignores the next open or close (observed November 2025).
+- **Scene 3 is Rako's default stop scene for blind modules.** Tested in December 2026: it stopped a moving blind with a 23 second travel after 6 seconds. An installer can change this setting.
+- Versions before December 2026 sent the opposite direction as Stop, which could make a blind move by itself.
 
-The Rako bridge does not say where a blind is, only which way it was told to go:
+## Position is an estimate
 
-| Last message | State in Home Assistant |
-|---|---|
-| Up, button held | `opening` |
-| Up, then released | `open` |
-| Down, button held | `closing` |
-| Down, then released | `closed` |
-| Scene or level | Not changed |
+Rako never reports where a blind is. The position is calculated from how long the blind has been moving, so set the travel time of each blind:
 
-So the state is a best guess:
-
-- A blind stopped part way down still shows `closed`.
-- Stop sends the opposite direction, so stopping a blind on its way up shows `closed`.
-- The state changes when the command is sent, not when the blind arrives.
-- After an update from an older version it is `unknown` until the blind first moves.
-
-Entities are marked as *assumed state*, which keeps both the open and close buttons enabled. There is no position slider.
-
-The extra `STOP` after each move is deliberate. In testing in November 2025, repeated or reversed commands were ignored without it.
-
-## Why STOP does not stop the motor
-
-Earlier notes concluded that Rako blinds cannot be stopped. Rako's documents suggest another explanation:
-
-- `STOP` (command 15) means "the fade button was released".
-- The blind modules have a setting for fade buttons. With *latching* action, the motor keeps running after the button is released until its timeout. With *momentary* action it stops on release. With *no action*, fades are ignored.
-- The documented way to stop a blind is **scene 3**. The defaults are:
-
-| Scene | Blind |
-|---|---|
-| 2 | Open |
-| 3 | Stop |
-| 4 | Close |
-
-Sources: Rako's hub guide (room type table), blind application sheet and older RACUB manual, linked in [vendor/](vendor/README.md). The hub guide says to use the scenes when press and release events are not available, which is the case here.
-
-**This has not been tested on real blinds with this project.** An installer can change the scene settings. The bridge cannot send scenes yet.
-
-### Test it
-
-Watch the blind while doing this. Replace the address, room and channel:
-
-```bash
-B=http://RAKO_BRIDGE/rako.cgi
-curl "$B?room=5&ch=1&sc=4"; sleep 5; curl "$B?room=5&ch=1&sc=3"
+```yaml
+- CONF_blinds=@json {"default_travel_time":30,"travel_times":{"74/1":23.15,"74/2":23.15}}
 ```
 
-If the blind starts closing and then stops, scenes work and should replace the current method.
+The key is `room/channel`, the value is seconds from fully open to fully closed. To measure it, time a full run from one end to the other. The same time is used in both directions.
 
-## Position
+- 0 is closed and 100 is open.
+- The position is unknown until the blind first runs all the way to one end. Setting a position before that makes it run to the nearest end first.
+- Every full run corrects the estimate. Many short moves in a row make it drift.
+- It is saved on the MQTT broker and survives a restart. A blind moved while this program is stopped, or while it is restarting, is not noticed.
+- Moves from wall panels and the Rako app are followed too, including scenes 2 (open), 3 (stop) and 4 (close). Scenes 2 and 4 come from Rako's documents and are not tested here.
 
-The Rako bridge does not report blind positions. The level cache holds scene presets, not live values. A position could only be estimated from travel time.
+A room is closed only when all its blinds are. Its position is their average.
 
-An attempt at that in November 2025 was reverted. Its code is not in this repository. Notes are in [archive/blinds/](archive/blinds/). One lesson worth keeping: get open, closed and stop right first, and test each step in Home Assistant before adding position.
+Home Assistant shows the entities as *assumed state*, which keeps both the open and close buttons enabled even if the estimate is wrong. It also shows the target straight after a command, and the estimate about a second later.
+
+## History
+
+An earlier estimator from November 2025 was reverted. It had open and closed reversed compared with Home Assistant, assumed every blind started open, and published conflicting states from several places. Notes are in [archive/blinds/](archive/blinds/).

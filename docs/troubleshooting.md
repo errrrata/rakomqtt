@@ -18,8 +18,10 @@ Timestamps use the container's `TZ`, which may differ from your local time.
 | Wall panel changes do not show | UDP broadcasts are not arriving | Use `network_mode: host`, on the same network as the bridge |
 | `Payload is not supported` in the Home Assistant log | Version from before December 2026 | Update |
 | `Level cache UDP request failed or timed out` | The bridge missed one poll | Ignore if occasional |
-| `Failed to send UDP command` | The command was lost; there is no retry | Send it again; check the network if frequent |
-| Light brightness is wrong after a scene | Fixed brightness values are assumed for each scene | See [Known issues](known-issues.md#scene-brightness-is-assumed) |
+| `Command lost, the Rako bridge did not answer` | Three attempts failed | Check that the Rako bridge is reachable |
+| Blind position is wrong | It is an estimate | Run the blind fully open or closed. If it stays wrong, check its travel time |
+| Google Home does not find or control a blind | Not shared, or not synced | See [Google Home](home-assistant.md#google-home) |
+| Light shows 100% after holding a fade button | Rako reports only the direction | See [Known issues](known-issues.md#light-level-after-a-fade-is-a-guess) |
 
 ## Watch the traffic
 

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 from typing import Optional, List, Tuple, Dict, Any, Final
 from collections.abc import AsyncIterator
 import socket
@@ -8,10 +9,12 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
 import paho.mqtt.client as mqtt
 
+from rako_mqtt_bridge.blinds import BlindController
+from rako_mqtt_bridge.config import BlindsConfig
 from rako_mqtt_bridge.RakoBridge import RakoBridge, RakoCommand, RakoCommandType
-from rako_mqtt_bridge.discovery import RakoDiscovery
+from rako_mqtt_bridge.discovery import RakoDiscovery, RakoRoom, is_blind
 from rako_mqtt_bridge.channel_manager import ChannelStateManager
-from rako_mqtt_bridge.logging_config import bridge_logger, log_mqtt_message, log_bridge_operation
+from rako_mqtt_bridge.logging_config import bridge_logger
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -125,6 +128,9 @@ class AsyncioMQTTClient:
         """Publish an MQTT message."""
         _LOGGER.debug(f"Publishing to topic {topic}: {payload}")
         result, mid = self.client.publish(topic, payload, qos, retain)
+        if result == mqtt.MQTT_ERR_NO_CONN and qos > 0:
+            _LOGGER.debug(f"Not connected, {topic} will be sent on reconnect")
+            return
         if result != mqtt.MQTT_ERR_SUCCESS:
             raise Exception(f"Failed to publish to {topic}: {result}")
         _LOGGER.debug(f"Publish initiated with message ID: {mid}")
@@ -143,7 +149,8 @@ class AsyncioMQTTClient:
 class RakoMQTTBridge:
     MQTT_TOPICS: Final[List[Tuple[str, int]]] = [
         ("rako/room/+/channel/+/set", 1),
-        ("rako/room/+/channel/+/command", 1),  # Add subscription for cover commands
+        ("rako/room/+/channel/+/command", 1),
+        ("rako/room/+/channel/+/position", 1),
     ]
 
     def __init__(
@@ -153,19 +160,53 @@ class RakoMQTTBridge:
         mqtt_port: int = 1883,
         mqtt_user: Optional[str] = None,
         mqtt_password: Optional[str] = None,
-        default_fade_rate: str = "medium"
+        blinds: Optional[BlindsConfig] = None
     ):
         if not rako_bridge_host:
             raise ValueError("Rako bridge host is required")
         
         _LOGGER.info(f"Initializing bridge with Rako host: {rako_bridge_host}")
-        self.rako_bridge = RakoBridge(
-            host=rako_bridge_host,
-            default_fade_rate=default_fade_rate
-        )
+        self.rako_bridge = RakoBridge(host=rako_bridge_host)
         self.mqtt_client = AsyncioMQTTClient(mqtt_host, mqtt_port, mqtt_user, mqtt_password)
         self.udp_queue: asyncio.Queue[Tuple[str, Dict[str, Any]]] = asyncio.Queue()
         self.channel_manager = ChannelStateManager(self.mqtt_client)
+        blinds = blinds or BlindsConfig()
+        self.blinds = BlindController(
+            publish=self._publish_state,
+            send=self.rako_bridge.post_command,
+            travel_times=blinds.travel_times,
+            default_travel_time=blinds.default_travel_time
+        )
+
+    async def _publish_state(self, topic: str, payload: str) -> None:
+        await self.mqtt_client.publish(topic, payload, qos=1, retain=True)
+
+    def _register_rooms(self, rooms: List[RakoRoom]) -> None:
+        """Sort channels into blinds and everything else."""
+        for room in rooms:
+            for channel in room.channels:
+                if is_blind(room, channel):
+                    self.blinds.add(room.id, channel.id)
+                else:
+                    self.channel_manager.room_channels.setdefault(room.id, []).append(channel.id)
+
+    async def _handle_blind_message(self, room_id: int, channel_id: int, kind: str, message: mqtt.MQTTMessage) -> None:
+        text = message.payload.decode()
+        if kind == "state":
+            # Our own saved position, wanted once at startup
+            if message.retain:
+                await self.blinds.restore(room_id, channel_id, json.loads(text))
+            self.mqtt_client.client.unsubscribe(message.topic)
+        elif kind == "position":
+            await self.blinds.set_position(room_id, channel_id, int(text))
+        elif text == "OPEN":
+            await self.blinds.open(room_id, channel_id)
+        elif text == "CLOSE":
+            await self.blinds.close(room_id, channel_id)
+        elif text == "STOP":
+            await self.blinds.stop(room_id, channel_id)
+        else:
+            _LOGGER.warning(f"Unknown blind command on {message.topic}: {text}")
 
     async def monitor_level_cache(self) -> None:
         """Publish the stored level of each scene when it changes."""
@@ -180,6 +221,7 @@ class RakoMQTTBridge:
                 for entry in cache_entries:
                     if not entry.active or entry.deleted:
                         continue
+                    self.channel_manager.scene_levels[entry.room_id, entry.channel_id] = entry.levels
                         
                     # Create a key for tracking changes
                     cache_key = f"{entry.room_id}:{entry.channel_id}"
@@ -260,6 +302,8 @@ class RakoMQTTBridge:
         for topic, qos in self.MQTT_TOPICS:
             _LOGGER.info(f"Subscribing to topic: {topic}")
             await self.mqtt_client.subscribe(topic, qos)
+        for topic in self.blinds.topics():
+            self.mqtt_client.client.subscribe(topic, 1)
 
         while True:
             _LOGGER.debug("Waiting for MQTT message...")
@@ -274,6 +318,11 @@ class RakoMQTTBridge:
                 """)
 
             try:
+                match = re.fullmatch(r"rako/room/(\d+)/channel/(\d+)/(command|position|state)", message.topic)
+                if match and self.blinds.has(int(match[1]), int(match[2])):
+                    await self._handle_blind_message(int(match[1]), int(match[2]), match[3], message)
+                    continue
+
                 if isinstance(message.payload, bytes):
                     payload_str = message.payload.decode('utf-8')
                 else:
@@ -287,39 +336,6 @@ class RakoMQTTBridge:
                 )
 
                 if rako_command:
-                    # Track last fade direction per channel for STOP handling
-                    channel_key = f"{rako_command.room_id}:{rako_command.channel_id}"
-
-                    # Handle STOP button for blinds - send reverse direction + STOP
-                    if rako_command.command == RakoCommandType.STOP:
-                        last_direction = getattr(self, '_last_fade_direction', {}).get(channel_key)
-                        if last_direction in [RakoCommandType.FADE_UP, RakoCommandType.FADE_DOWN]:
-                            # Send opposite direction to cancel current movement
-                            opposite = RakoCommandType.FADE_DOWN if last_direction == RakoCommandType.FADE_UP else RakoCommandType.FADE_UP
-                            reverse_command = RakoCommand(
-                                room_id=rako_command.room_id,
-                                channel_id=rako_command.channel_id,
-                                command=opposite
-                            )
-                            await self.rako_bridge.post_command(reverse_command)
-                            _LOGGER.debug(f"Sent reverse direction {opposite.name} to cancel movement")
-
-                            # Then send STOP after reverse direction (same as auto-STOP for FADE commands)
-                            stop_command = RakoCommand(
-                                room_id=rako_command.room_id,
-                                channel_id=rako_command.channel_id,
-                                command=RakoCommandType.STOP
-                            )
-                            await self.rako_bridge.post_command(stop_command)
-                            _LOGGER.debug(f"Sent STOP after reverse direction")
-
-                            # Clear last direction after stopping
-                            if not hasattr(self, '_last_fade_direction'):
-                                self._last_fade_direction = {}
-                            self._last_fade_direction.pop(channel_key, None)
-                            # Skip sending the original STOP command since we handled it
-                            continue
-
                     # Use structured logging for commands
                     bridge_logger.info(
                         "Sending command to Rako bridge",
@@ -341,11 +357,6 @@ class RakoMQTTBridge:
                     # This works around Rako hardware limitation where direction can't be changed
                     # or repeated commands don't work without an explicit STOP in between
                     if rako_command.command in [RakoCommandType.FADE_UP, RakoCommandType.FADE_DOWN]:
-                        # Track this fade direction
-                        if not hasattr(self, '_last_fade_direction'):
-                            self._last_fade_direction = {}
-                        self._last_fade_direction[channel_key] = rako_command.command
-
                         # Send STOP command immediately after fade starts
                         stop_command = RakoCommand(
                             room_id=rako_command.room_id,
@@ -386,13 +397,10 @@ class RakoMQTTBridge:
                             }
                         )
                         
-                        # Use smart channel manager for intelligent publishing
-                        await self.channel_manager.publish_channel_state(
-                            room_id=room_id,
-                            channel_id=channel_id, 
-                            payload=payload,
-                            source=payload.get('source', 'rako_bridge')
-                        )
+                        if self.blinds.has(room_id, channel_id):
+                            await self.blinds.handle_status(room_id, channel_id, payload)
+                        else:
+                            await self.channel_manager.publish_channel_state(room_id, channel_id, payload)
                     else:
                         _LOGGER.warning(f"Invalid topic format: {topic}")
                 else:
@@ -462,19 +470,6 @@ class RakoMQTTBridge:
         except Exception as e:
             _LOGGER.error(f"Error disconnecting MQTT: {e}")
 
-        # Close telnet connection if exists
-        if hasattr(self.rako_bridge, '_telnet') and self.rako_bridge._telnet:
-            try:
-                await self.rako_bridge._telnet.disconnect()
-            except Exception as e:
-                _LOGGER.error(f"Error closing telnet connection: {e}")
-
-        # Cleanup channel manager
-        try:
-            await self.channel_manager.cleanup()
-        except Exception as e:
-            _LOGGER.error(f"Error cleaning up channel manager: {e}")
-
         _LOGGER.info("Shutdown completed")
 
     async def run(self) -> None:
@@ -492,7 +487,7 @@ class RakoMQTTBridge:
                 _LOGGER.info("MQTT connection established")
 
                 discovery = RakoDiscovery(self.mqtt_client, self.rako_bridge.host)
-                await discovery.async_publish_discovery_configs()
+                self._register_rooms(await discovery.async_publish_discovery_configs())
 
                 # Create tasks
                 tasks = [
@@ -534,32 +529,3 @@ class RakoMQTTBridge:
 
             # Perform graceful shutdown
             await self.shutdown()
-
-async def run_bridge(
-    rako_bridge_host: str,
-    mqtt_host: str,
-    mqtt_user: str,
-    mqtt_password: str,
-    default_fade_rate: str = "medium"
-) -> None:
-    """Run the RakoMQTT bridge with the given configuration."""
-    bridge = RakoMQTTBridge(
-        rako_bridge_host=rako_bridge_host,
-        mqtt_host=mqtt_host,
-        mqtt_user=mqtt_user,
-        mqtt_password=mqtt_password,
-        default_fade_rate=default_fade_rate
-    )
-    try:
-        await bridge.run()
-    finally:
-        try:
-            await bridge.mqtt_client.publish(
-                "rako/bridge/status",
-                "offline",
-                qos=1,
-                retain=True
-            )
-            await bridge.mqtt_client.disconnect()
-        except Exception as e:
-            _LOGGER.error(f"Error during bridge cleanup: {e}")

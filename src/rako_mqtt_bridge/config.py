@@ -34,12 +34,20 @@ class RakoConfig:
 
 
 @dataclass
+class BlindsConfig:
+    """Seconds a blind takes from fully open to fully closed."""
+    default_travel_time: float = 30
+    travel_times: Dict[str, float] = field(default_factory=dict)  # "room/channel": seconds
+
+
+@dataclass
 class BridgeConfig:
     """Main bridge configuration."""
     debug: bool = False
     default_fade_rate: str = "medium"
     mqtt: MQTTConfig = field(default_factory=MQTTConfig)
     rako_data: RakoConfig = field(default_factory=RakoConfig)
+    blinds: BlindsConfig = field(default_factory=BlindsConfig)
 
 
 class ConfigManager:
@@ -183,7 +191,8 @@ class ConfigManager:
                 debug=os.getenv('CONF_debug', 'false').lower() in ('true', '1', 'yes'),
                 default_fade_rate=os.getenv('CONF_defaultFadeRate', 'medium'),
                 mqtt=mqtt_config,
-                rako_data=rako_data
+                rako_data=rako_data,
+                blinds=BlindsConfig(**json.loads(os.getenv('CONF_blinds', '{}').replace('@json ', '')))
             )
         
         _LOGGER.info(f"Configuration loaded: MQTT={self._config.mqtt.broker}:{self._config.mqtt.port}, "

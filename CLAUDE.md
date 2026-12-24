@@ -21,13 +21,15 @@ A Python 3.12 asyncio service that links a Rako lighting bridge to Home Assistan
 - For protocol questions, use Rako's documents (`docs/vendor/README.md`) and captured traffic, not older notes in this repository.
 - `home-assistant/` holds local source checkouts, is ignored by git and is not part of this project.
 - Rebuilding replaces `rakomqtt:latest`. Tag the current image first, as described in `docs/installation.md`.
-- When behaviour changes, update the matching document. When a known issue is fixed, remove it from `docs/known-issues.md` and drop the `xfail` marker in `test/test_known_issues.py`.
+- When behaviour changes, update the matching document. When a known issue is fixed, remove it from `docs/known-issues.md`.
 - In documentation, state only what has been checked, and say when something is untested.
 
 ## Things that are easy to get wrong
 
 - The level cache holds scene presets, not current levels.
-- `STOP` means "fade button released". It does not necessarily stop a blind.
+- `STOP` means "fade button released". It does not stop a blind; scene 3 does.
+- Channels typed "Blinds" in rooms of another type are not blinds. Never send them scene 3: it could switch a valve or light on.
+- Before a release, run `test/integration/run.sh` (see `docs/development.md`).
 - Status message checksums leave out the length byte; command checksums include it.
 - Cover state must be `open`, `closed`, `opening`, `closing` or `stopped`, or JSON with a `value_template`.
 - MQTT discovery and state messages are retained, so old ones outlive code changes.

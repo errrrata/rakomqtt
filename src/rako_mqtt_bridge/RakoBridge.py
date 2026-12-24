@@ -1,16 +1,17 @@
 import logging
-from enum import IntEnum, Enum, auto
-from typing import Optional, Tuple, Dict, Any, List, Union, Final
-from .telnet_interface import RakoTelnetInterface
+from enum import IntEnum, Enum
+from typing import Optional, Tuple, Dict, Any, List, Final
 from dataclasses import dataclass
-import socket
 from functools import lru_cache
 import asyncio
 
 from rako_mqtt_bridge.model import mqtt_payload_schema
+from rako_mqtt_bridge.socket_utils import broadcast_discover, udp_query
 
 _LOGGER = logging.getLogger(__name__)
 DEFAULT_TIMEOUT: Final[int] = 5
+COMMAND_TIMEOUT: Final[int] = 2
+COMMAND_ATTEMPTS: Final[int] = 3
 
 class RakoCommandType(Enum):
     """Rako bridge command types.
@@ -50,7 +51,7 @@ class RakoCommandType(Enum):
             return cls(byte_value)
         except ValueError:
             if byte_value == 0xFF:
-                _LOGGER.debug(f"Command type 0xFF recognized as STATUS_UPDATE")
+                _LOGGER.debug("Command type 0xFF recognized as STATUS_UPDATE")
                 return cls.STATUS_UPDATE
             else:
                 _LOGGER.warning(f"Unknown command type: 0x{byte_value:02x}, treating as BUTTON_PRESS")
@@ -137,11 +138,7 @@ class RakoStatusMessage:
                 f'Message length mismatch: expected {expected_total_length}, got {len(byte_list)}'
             )
 
-        # Temporarily disable checksum validation to restore basic functionality
-        # TODO: Fix checksum calculation according to actual protocol specification
-        _LOGGER.debug(f"Checksum validation disabled - message data: {byte_list}")
-
-        room_id = byte_list[3]
+        room_id = (byte_list[2] << 8) | byte_list[3]
         channel_id = byte_list[4]
         command_byte = byte_list[5]
         data = byte_list[6:6 + data_length] if data_length > 0 else []
@@ -254,7 +251,8 @@ class RakoStatusMessage:
             4: 64,   # Scene 4
             0: 0,    # Off
         }
-        return scene_brightness[rako_scene_number]
+        # Only a guess, used until the real levels are known
+        return scene_brightness.get(rako_scene_number, 255)
 
 
 @dataclass(frozen=True)
@@ -347,6 +345,9 @@ class RakoCommand:
                 channel_id = int(matches['channel'].group(2))
                 _LOGGER.debug(f"Processing channel command for room {room_id} channel {channel_id}")
 
+                if 'scene' in payload:
+                    return cls(room_id=room_id, channel_id=channel_id, scene=payload['scene'])
+
                 if 'state' in payload:
                     if payload['state'] == 'ON':
                         brightness = payload.get('brightness', 255)
@@ -379,9 +380,7 @@ class RakoCommand:
             data = [0x00]  # Add a data byte with value 0
         elif self.scene is not None:
             command_type = RakoCommandType.SET_SCENE
-            # Set fade rate flags in first data byte
-            flags = self.fade_rate.value if self.fade_rate else RakoFadeRate.MEDIUM.value
-            data = [flags, self.scene]
+            data = [SCENE_COMMAND_FLAGS['USE_DEFAULT_RATE'], self.scene]
         else:
             command_type = RakoCommandType.SET_LEVEL
             # Set fade rate flags in first data byte
@@ -412,52 +411,22 @@ class LevelCacheEntry:
     """Represents a single level cache entry."""
     room_id: int
     channel_id: int
-    levels: List[int]  # List of 16 level values
+    levels: List[int]  # For scenes 1-17
     active: bool
     deleted: bool
 
 class RakoBridge:
     port: Final[int] = 9761
 
-    def __init__(self, host: Optional[str] = None, default_fade_rate: str = "medium"):
+    def __init__(self, host: Optional[str] = None):
         self.host = host  # Discovery will happen async if host is None
-        self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self._socket.settimeout(DEFAULT_TIMEOUT)
-        self._telnet: Optional[RakoTelnetInterface] = None
-        self._use_telnet = False
-        self._command_retries = 3
-        self.default_fade_rate = RakoFadeRate.from_string(default_fade_rate)
-        
+        self._udp_lock = asyncio.Lock()  # The bridge handles one request at a time
+
     async def ensure_host(self) -> bool:
         """Ensure bridge host is available, discover if needed."""
         if not self.host:
             self.host = await self.find_bridge()
         return self.host is not None
-
-    def create_command(self, room_id: int, channel_id: int,
-                      scene: Optional[int] = None,
-                      brightness: Optional[int] = None,
-                      command: Optional[RakoCommandType] = None,
-                      fade_rate: Optional[RakoFadeRate] = None) -> RakoCommand:
-        """Create a RakoCommand with default fade rate if none specified."""
-        return RakoCommand(
-            room_id=room_id,
-            channel_id=channel_id,
-            scene=scene,
-            brightness=brightness,
-            command=command,
-            fade_rate=fade_rate if fade_rate is not None else self.default_fade_rate
-        )
-
-    async def _init_telnet(self) -> None:
-        """Initialize telnet interface if needed."""
-        if not self._telnet and self.host:
-            self._telnet = RakoTelnetInterface(self.host)
-            try:
-                await self._telnet.connect()
-            except Exception as e:
-                _LOGGER.error(f"Failed to initialize telnet interface: {e}")
-                self._telnet = None
 
     async def get_level_cache(self) -> List[LevelCacheEntry]:
         """Get current level cache from bridge using UDP command.
@@ -465,8 +434,6 @@ class RakoBridge:
         Sends UDP query command 0x51 with 0x21 (REQ_SCENECACHE + REQ_LEVEL)
         as documented in the official protocol specification.
         """
-        from .result import Result, bridge_error, ErrorSeverity
-        
         if not await self.ensure_host():
             _LOGGER.warning("No bridge host available for level cache query")
             return []
@@ -481,7 +448,6 @@ class RakoBridge:
         
     async def _get_level_cache_impl(self):
         """Implementation of level cache retrieval with Result pattern."""
-        from .socket_utils import udp_query
         from .result import Result, bridge_error, ErrorSeverity
         
         try:
@@ -489,13 +455,8 @@ class RakoBridge:
             command = bytes([0x51, 0x21])
             
             _LOGGER.info(f"Sending level cache UDP query: {command.hex()}")
-            response_data = await udp_query(
-                host=self.host, 
-                port=self.port, 
-                command=command,
-                response_size=2048,  # Up to 32 records * 21 bytes each
-                timeout=DEFAULT_TIMEOUT
-            )
+            async with self._udp_lock:
+                response_data = await udp_query(self.host, self.port, command, timeout=DEFAULT_TIMEOUT)
             
             if response_data is None:
                 return Result.error(bridge_error(
@@ -523,12 +484,12 @@ class RakoBridge:
 
         Format per documentation (Page 10):
         Byte 0: 0x58 ('X' for data record) - appears ONCE at start
-        Then multiple 20-byte records:
-          Byte 0: Record type (0x04 for level cache, 0xFF for EOF)
+        Then multiple 21-byte records, and a checksum:
+          Byte 0: Record type (0x04 for level cache)
           Byte 1: Flags (bit 7: Active, bit 6: Deleted) + Room ID bits 9:8 (bits 1:0)
           Byte 2: Room ID bits 7:0
           Byte 3: Channel
-          Bytes 4-19: Level values for scenes 1-16
+          Bytes 4-20: Level values for scenes 1-17
         """
         entries = []
 
@@ -544,23 +505,7 @@ class RakoBridge:
 
             # Start parsing records from position 1
             pos = 1
-            while pos < len(response_bytes):
-                # Check for EOF marker
-                if response_bytes[pos] == 0xFF:
-                    _LOGGER.debug(f"Reached EOF marker at position {pos}")
-                    break
-
-                # Check for level cache record type
-                if response_bytes[pos] != 0x04:
-                    _LOGGER.debug(f"Skipping non-level-cache record at position {pos}, type: {hex(response_bytes[pos])}")
-                    pos += 1
-                    continue
-
-                # Need at least 20 bytes for a complete record (0x04 + 19 bytes of data)
-                if pos + 19 >= len(response_bytes):
-                    _LOGGER.debug(f"Insufficient bytes for level cache record at position {pos}")
-                    break
-
+            while pos + 21 <= len(response_bytes) and response_bytes[pos] == 0x04:
                 # Parse flags and room ID according to documentation
                 flags_and_room_high = response_bytes[pos + 1]
                 active = bool(flags_and_room_high & 0x80)  # Bit 7
@@ -573,8 +518,7 @@ class RakoBridge:
 
                 channel_id = response_bytes[pos + 3]
 
-                # Get 16 level values for scenes 1-16
-                levels = response_bytes[pos + 4:pos + 20]
+                levels = response_bytes[pos + 4:pos + 21]
 
                 _LOGGER.debug(f"Parsed level cache entry: Room {room_id}, Channel {channel_id}, "
                             f"Active: {active}, Deleted: {deleted}, Levels: {levels[:4]}...")
@@ -587,7 +531,7 @@ class RakoBridge:
                     deleted=deleted
                 ))
 
-                pos += 20  # Move to next record (20 bytes per record)
+                pos += 21
 
         except Exception as e:
             _LOGGER.error(f"Error parsing UDP level cache response: {e}")
@@ -601,8 +545,6 @@ class RakoBridge:
     @classmethod
     async def find_bridge(cls) -> Optional[str]:
         """Find Rako bridge on network using UDP broadcast discovery."""
-        from .socket_utils import broadcast_discover
-        
         _LOGGER.info("Starting Rako bridge discovery...")
         responses = await broadcast_discover(
             port=cls.port,
@@ -626,102 +568,22 @@ class RakoBridge:
         total = sum(data) % 256
         return (256 - total) % 256
 
-    def send_udp_command(self, command_bytes: List[int]) -> None:
-        """Send UDP command to Rako bridge"""
-        try:
-            # Convert list of ints to bytes
-            data = bytes(command_bytes)
-            
-            _LOGGER.debug(f"Sending raw bytes: {' '.join(f'0x{b:02x}' for b in data)}")
-            
-            self._socket.sendto(data, (self.host, self.port))
-            response = self._socket.recv(256)
-            
+    async def post_command(self, rako_command: RakoCommand) -> bool:
+        """Send a command, and send it again if the bridge does not answer."""
+        command = bytes(rako_command.to_udp_command())
+        for attempt in range(1, COMMAND_ATTEMPTS + 1):
+            _LOGGER.debug(f"Sending raw bytes: {command.hex(' ')}")
+            async with self._udp_lock:
+                response = await udp_query(self.host, self.port, command, timeout=COMMAND_TIMEOUT)
             if response == b'AOK\r\n':
                 _LOGGER.debug("Command acknowledged")
-            else:
-                _LOGGER.warning(f"Unexpected response: {response}")
-                # Log the command that caused the error
-                _LOGGER.warning(f"Command that caused error: {' '.join(f'0x{b:02x}' for b in command_bytes)}")
-        except Exception as e:
-            _LOGGER.error(f"Failed to send UDP command: {e}")
-
-    async def post_command(self, rako_command: RakoCommand) -> None:
-        """Send command to Rako bridge using UDP with telnet fallback."""
-        for attempt in range(self._command_retries):
-            try:
-                if not self._use_telnet:
-                    # Try UDP first
-                    command_bytes = rako_command.to_udp_command()
-                    _LOGGER.debug(f"Sending UDP command: {[hex(b) for b in command_bytes]}")
-                    self.send_udp_command(command_bytes)
-                    return
-                    
-            except Exception as e:
-                _LOGGER.warning(f"UDP command failed (attempt {attempt + 1}): {e}")
-                self._use_telnet = True
-
-            if self._use_telnet:
-                try:
-                    # Fallback to telnet
-                    if not self._telnet:
-                        await self._init_telnet()
-                    
-                    if self._telnet:
-                        if rako_command.scene is not None:
-                            await self._telnet.send_scene_command(
-                                rako_command.room_id,
-                                rako_command.channel_id,
-                                rako_command.scene
-                            )
-                        elif rako_command.brightness is not None:
-                            await self._telnet.send_level_command(
-                                rako_command.room_id,
-                                rako_command.channel_id,
-                                rako_command.brightness
-                            )
-                        return
-                        
-                except Exception as e:
-                    _LOGGER.error(f"Telnet command failed: {e}")
-                    self._telnet = None
-                    self._use_telnet = False
-                    
-            # Add delay between retries
-            if attempt < self._command_retries - 1:
-                await asyncio.sleep(1)
-                
-        raise Exception("Failed to send command via both UDP and telnet")
-
-    async def start_monitoring(self) -> None:
-        """Start monitoring both UDP and telnet interfaces."""
-        if self._telnet:
-            asyncio.create_task(self._monitor_telnet())
-
-    async def _monitor_telnet(self) -> None:
-        """Monitor telnet interface for responses."""
-        if not self._telnet:
-            return
-
-        async for response in self._telnet.monitor_responses():
-            try:
-                # Parse telnet response and convert to status message
-                status = self._parse_telnet_response(response)
-                if status:
-                    # Process status message
-                    self._process_status_message(status)
-            except Exception as e:
-                _LOGGER.error(f"Error processing telnet response: {e}")
-
-    def _parse_telnet_response(self, response: bytes) -> Optional[RakoStatusMessage]:
-        """Parse telnet response into status message."""
-        try:
-            # Implement parsing based on protocol documentation
-            # Convert telnet format to RakoStatusMessage
-            pass
-        except Exception as e:
-            _LOGGER.error(f"Error parsing telnet response: {e}")
-            return None
+                return True
+            if response is not None:
+                _LOGGER.error(f"Rako bridge refused {rako_command}: {response!r}")
+                return False
+            _LOGGER.warning(f"No answer from the Rako bridge (attempt {attempt} of {COMMAND_ATTEMPTS})")
+        _LOGGER.error(f"Command lost, the Rako bridge did not answer: {rako_command}")
+        return False
 
     @property
     def found_bridge(self) -> bool:
@@ -765,36 +627,18 @@ class RakoBridge:
                     "state": 'ON' if rako_status_message.brightness else 'OFF',
                     "brightness": rako_status_message.brightness
                 }
-            case RakoCommandType.SET_SCENE:
-                state = 'ON' if rako_status_message.scene > 0 else 'OFF'
-                # Use the actual brightness from the status message, not hardcoded 255
-                brightness = rako_status_message.brightness if rako_status_message.brightness is not None else (255 if rako_status_message.scene > 0 else 0)
+            case (RakoCommandType.SET_SCENE | RakoCommandType.BUTTON_PRESS
+                  | RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY
+                  | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY):
                 return {
-                    "state": state,
-                    "brightness": brightness
-                }
-            case RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY:
-                # Legacy scene commands - use the brightness from the status message
-                # SC1=Scene1 (255), SC2=Scene2 (192), SC3=Scene3 (127), SC4=Scene4 (63)
-                return {
-                    "state": "ON",
-                    "brightness": rako_status_message.brightness
+                    "state": 'ON' if rako_status_message.scene else 'OFF',
+                    "brightness": rako_status_message.brightness,
+                    "scene": rako_status_message.scene
                 }
             case RakoCommandType.OFF:
                 return {
                     "state": "OFF",
                     "brightness": 0
-                }
-            case RakoCommandType.BUTTON_PRESS:
-                return {
-                    "state": 'ON' if rako_status_message.scene > 0 else 'OFF',
-                    "brightness": rako_status_message.brightness or 0,
-                    "scene": rako_status_message.scene,
-                    "event": "button_press",
-                    "event_type": "scene",
-                    "event_data": {
-                        "scene": rako_status_message.scene
-                    }
                 }
             case RakoCommandType.FADE_UP:
                 return {

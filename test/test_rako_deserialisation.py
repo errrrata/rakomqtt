@@ -35,9 +35,9 @@ class TestRakoWatching(unittest.TestCase):
         ("diff brightness", RakoStatusMessage(13, 1, RakoCommandType.SET_LEVEL, None, 16), 'rako/room/13/channel/1/state', dict(state='ON', brightness=16)),
         ("diff room channel", RakoStatusMessage(10, 2, RakoCommandType.SET_LEVEL, None, 16), 'rako/room/10/channel/2/state', dict(state='ON', brightness=16)),
         ("level off", RakoStatusMessage(10, 2, RakoCommandType.SET_LEVEL, None, 0), 'rako/room/10/channel/2/state', dict(state='OFF', brightness=0)),
-        ("set scene base", RakoStatusMessage(13, 0, RakoCommandType.SET_SCENE, 4, 64), 'rako/room/13/channel/0/state', dict(state='ON', brightness=64)),
-        ("diff scene", RakoStatusMessage(13, 0, RakoCommandType.SET_SCENE, 2, 192), 'rako/room/13/channel/0/state', dict(state='ON', brightness=192)),
-        ("diff room", RakoStatusMessage(21, 0, RakoCommandType.SET_SCENE, 4, 64), 'rako/room/21/channel/0/state', dict(state='ON', brightness=64)),
+        ("set scene base", RakoStatusMessage(13, 0, RakoCommandType.SET_SCENE, 4, 64), 'rako/room/13/channel/0/state', dict(state='ON', brightness=64, scene=4)),
+        ("diff scene", RakoStatusMessage(13, 0, RakoCommandType.SET_SCENE, 2, 192), 'rako/room/13/channel/0/state', dict(state='ON', brightness=192, scene=2)),
+        ("diff room", RakoStatusMessage(21, 0, RakoCommandType.SET_SCENE, 4, 64), 'rako/room/21/channel/0/state', dict(state='ON', brightness=64, scene=4)),
         ("room off", RakoStatusMessage(21, 0, RakoCommandType.OFF, 0, 0), 'rako/room/21/channel/0/state', dict(state='OFF', brightness=0)),
     ]
 

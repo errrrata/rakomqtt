@@ -24,7 +24,7 @@ class FakeMqttClient:
 
 
 def publish(*messages: list[int]) -> list[dict[str, object]]:
-    """Return what is published on the blind's topic for these messages."""
+    """Return what is published for this channel, set up as an ordinary channel."""
     client = FakeMqttClient()
 
     async def run() -> None:
@@ -60,3 +60,23 @@ def test_status_without_state_is_ignored() -> None:
 @pytest.mark.parametrize("payload", ['{"position": 50}', '{"percentage": 50}', "50"])
 def test_position_is_rejected(payload: str) -> None:
     assert RakoCommand.from_mqtt("rako/room/74/channel/2/set", payload) is None
+
+
+def test_room_number_above_255() -> None:
+    processed = RakoBridge.process_udp_bytes([83, 7, 1, 5, 1, 52, 1, 255, 197])
+    assert processed is not None and processed[0] == "rako/room/261/channel/1/state"
+
+
+def test_scene_command() -> None:
+    command = RakoCommand.from_mqtt("rako/room/74/channel/1/set", '{"scene": 3}')
+    assert command is not None
+    assert command.to_udp_command()[:8] == [0x52, 7, 0, 74, 1, 0x31, 0x01, 3]
+
+
+def test_command_matches_rako_document_example() -> None:
+    """Room 7, channel 0, fade up. Rako's example has no data byte, ours sends 0."""
+    command = RakoCommand.from_mqtt("rako/room/7/channel/0/command", "OPEN")
+    assert command is not None
+    message = command.to_udp_command()
+    assert message[:6] == [0x52, 0x06, 0x00, 0x07, 0x00, 0x01]
+    assert sum(message[1:]) % 256 == 0

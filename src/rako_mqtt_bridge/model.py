@@ -1,12 +1,12 @@
 """Data models for MQTT payloads."""
-from typing import Any, Dict, Literal, Optional
-from dataclasses import dataclass
+from typing import Any, Dict
 from marshmallow import Schema, fields, post_load, validate
 
 class MqttPayloadSchema(Schema):
     """Schema for MQTT payloads with support for different device types."""
     state = fields.Str(validate=validate.OneOf(choices=('ON', 'OFF')))
     brightness = fields.Int(validate=validate.Range(min=0, max=255))
+    scene = fields.Int(validate=validate.Range(min=0, max=16))
     command = fields.Str(validate=validate.OneOf(choices=('OPEN', 'CLOSE', 'STOP')))
     transition = fields.Int(validate=validate.Range(min=0))
 
@@ -16,7 +16,7 @@ class MqttPayloadSchema(Schema):
         if isinstance(item, str) and item in ('OPEN', 'CLOSE', 'STOP'):
             return {'command': item}
 
-        if 'command' in item:
+        if 'command' in item or 'scene' in item:
             return item
 
         # Ensure state and brightness are always consistent

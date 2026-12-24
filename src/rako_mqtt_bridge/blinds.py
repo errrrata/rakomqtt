@@ -1,0 +1,212 @@
+"""Blind control and estimated position.
+
+Rako never reports where a blind is. The position is estimated from how long the
+blind has been moving, and corrected each time it runs all the way to one end.
+"""
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Optional
+
+from rako_mqtt_bridge.RakoBridge import RakoCommand, RakoCommandType
+
+_LOGGER = logging.getLogger(__name__)
+
+UP = 1
+DOWN = -1
+# Rako's default scenes for blind modules
+SCENE_OPEN = 2
+SCENE_STOP = 3
+SCENE_CLOSE = 4
+
+Publish = Callable[[str, str], Awaitable[None]]
+Send = Callable[[RakoCommand], Awaitable[bool]]
+
+
+@dataclass
+class Blind:
+    room_id: int
+    channel_id: int
+    travel_time: float
+    position: Optional[float] = None  # 0 closed, 100 open, None unknown
+    direction: int = 0
+    moving_since: float = 0.0
+    updates: Optional[asyncio.Task[None]] = None
+    move: Optional[asyncio.Task[None]] = None
+    move_direction: int = 0  # What the move above last asked for
+
+    def current(self) -> Optional[float]:
+        if self.position is None:
+            return None
+        travelled = self.direction * (time.monotonic() - self.moving_since) / self.travel_time * 100
+        return min(100.0, max(0.0, self.position + travelled))
+
+    def seconds_to_end(self) -> float:
+        position = self.current()
+        if position is None:
+            return self.travel_time - (time.monotonic() - self.moving_since)
+        return (100 - position if self.direction == UP else position) / 100 * self.travel_time
+
+    def payload(self) -> dict[str, str | int]:
+        position = self.current()
+        if self.direction:
+            state = "opening" if self.direction == UP else "closing"
+        else:
+            state = "closed" if position is not None and round(position) == 0 else "open"
+        return {"cover": state} if position is None else {"cover": state, "position": round(position)}
+
+
+class BlindController:
+    """Follows and moves the blinds of rooms that are set up as blinds in Rako."""
+
+    def __init__(self, publish: Publish, send: Send, travel_times: dict[str, float], default_travel_time: float):
+        self._publish = publish
+        self._send = send
+        self._travel_times = travel_times
+        self._default_travel_time = default_travel_time
+        self._rooms: dict[int, dict[int, Blind]] = {}
+
+    def add(self, room_id: int, channel_id: int) -> None:
+        travel_time = self._travel_times.get(f"{room_id}/{channel_id}", self._default_travel_time)
+        self._rooms.setdefault(room_id, {})[channel_id] = Blind(room_id, channel_id, travel_time)
+
+    def has(self, room_id: int, channel_id: int) -> bool:
+        return bool(self._targets(room_id, channel_id))
+
+    def topics(self) -> list[str]:
+        return [self._topic(room_id, channel_id) for room_id, blinds in self._rooms.items() for channel_id in blinds]
+
+    def _targets(self, room_id: int, channel_id: int) -> list[Blind]:
+        """The blinds a message is about. Channel 0 is the whole room."""
+        blinds = self._rooms.get(room_id, {})
+        if channel_id == 0:
+            return list(blinds.values())
+        return [blinds[channel_id]] if channel_id in blinds else []
+
+    @staticmethod
+    def _topic(room_id: int, channel_id: int) -> str:
+        return f"rako/room/{room_id}/channel/{channel_id}/state"
+
+    async def restore(self, room_id: int, channel_id: int, payload: dict[str, object]) -> None:
+        """Take over the position saved on the broker by an earlier run."""
+        position = payload.get("position")
+        for blind in self._targets(room_id, channel_id):
+            if blind.position is None and not blind.direction and isinstance(position, int):
+                blind.position = position
+                await self._report(blind)
+
+    async def handle_status(self, room_id: int, channel_id: int, payload: dict[str, object]) -> None:
+        """Follow a message from Rako, whoever caused it."""
+        cover, scene = payload.get("cover"), payload.get("scene")
+        if cover == "opening" or scene == SCENE_OPEN:
+            direction = UP
+        elif cover == "closing" or scene == SCENE_CLOSE:
+            direction = DOWN
+        elif scene == SCENE_STOP:
+            direction = 0
+        else:
+            return  # Releasing a fade button does not stop these motors
+        for blind in self._targets(room_id, channel_id):
+            if direction != blind.move_direction:
+                self._cancel_move(blind)
+            await self._set_direction(blind, direction)
+
+    async def open(self, room_id: int, channel_id: int) -> None:
+        await self._run(room_id, channel_id, UP)
+
+    async def close(self, room_id: int, channel_id: int) -> None:
+        await self._run(room_id, channel_id, DOWN)
+
+    async def stop(self, room_id: int, channel_id: int) -> None:
+        for blind in self._targets(room_id, channel_id):
+            self._cancel_move(blind)
+        await self._send(RakoCommand(room_id, channel_id, scene=SCENE_STOP))
+
+    async def set_position(self, room_id: int, channel_id: int, position: int) -> None:
+        if position in (0, 100):
+            await self._run(room_id, channel_id, UP if position else DOWN)
+            return
+        for blind in self._targets(room_id, channel_id):
+            self._cancel_move(blind)
+            blind.move = asyncio.create_task(self._move_to(blind, position))
+
+    async def _run(self, room_id: int, channel_id: int, direction: int) -> None:
+        for blind in self._targets(room_id, channel_id):
+            self._cancel_move(blind)
+        await self._send_fade(room_id, channel_id, direction)
+
+    async def _send_fade(self, room_id: int, channel_id: int, direction: int) -> bool:
+        command = RakoCommandType.FADE_UP if direction == UP else RakoCommandType.FADE_DOWN
+        sent = await self._send(RakoCommand(room_id, channel_id, command=command))
+        # Rako ignores the next fade unless this one is released
+        await self._send(RakoCommand(room_id, channel_id, command=RakoCommandType.STOP))
+        return sent
+
+    async def _move_to(self, blind: Blind, target: int) -> None:
+        position = blind.current()
+        if position is None:
+            # Find out where it is by running to the nearest end first
+            direction = blind.move_direction = UP if target >= 50 else DOWN
+            if not await self._send_fade(blind.room_id, blind.channel_id, direction):
+                return
+            await self._set_direction(blind, direction)
+            await asyncio.sleep(blind.travel_time + 1)
+            position = 100.0 if direction == UP else 0.0
+        if round(position) != target:
+            direction = blind.move_direction = UP if target > position else DOWN
+            if not await self._send_fade(blind.room_id, blind.channel_id, direction):
+                return
+            await self._set_direction(blind, direction)
+            position = blind.current()
+            if position is not None:
+                await asyncio.sleep(max(0.0, (target - position) * direction / 100 * blind.travel_time))
+        blind.move = None  # Rako's reply to our own stop must not cancel this
+        await self._send(RakoCommand(blind.room_id, blind.channel_id, scene=SCENE_STOP))
+
+    @staticmethod
+    def _cancel_move(blind: Blind) -> None:
+        if blind.move:
+            blind.move.cancel()
+            blind.move = None
+
+    async def _set_direction(self, blind: Blind, direction: int) -> None:
+        if direction == blind.direction:
+            return
+        blind.position = blind.current()
+        blind.direction = direction
+        blind.moving_since = time.monotonic()
+        if blind.updates:
+            blind.updates.cancel()
+            blind.updates = None
+        if direction:
+            blind.updates = asyncio.create_task(self._follow(blind))
+        else:
+            await self._report(blind)
+
+    async def _follow(self, blind: Blind) -> None:
+        """Report the position every second until the blind reaches the end."""
+        while (left := blind.seconds_to_end()) > 0:
+            await self._report(blind)
+            await asyncio.sleep(min(1.0, left))
+        blind.position = 100.0 if blind.direction == UP else 0.0
+        blind.direction = 0
+        blind.updates = None
+        await self._report(blind)
+
+    async def _report(self, blind: Blind) -> None:
+        await self._publish(self._topic(blind.room_id, blind.channel_id), json.dumps(blind.payload()))
+        room = self._room_payload(list(self._rooms[blind.room_id].values()))
+        await self._publish(self._topic(blind.room_id, 0), json.dumps(room))
+
+    @staticmethod
+    def _room_payload(blinds: list[Blind]) -> dict[str, str | int]:
+        """A room is closed only when every blind is, and its position is the average."""
+        states = {blind.payload()["cover"] for blind in blinds}
+        state = next(s for s in ("opening", "closing", "open", "closed") if s in states)
+        positions = [p for blind in blinds if (p := blind.current()) is not None]
+        if len(positions) < len(blinds):
+            return {"cover": state}
+        return {"cover": str(state), "position": round(sum(positions) / len(positions))}

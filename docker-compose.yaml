@@ -13,6 +13,8 @@ services:
       - CONF_debug=${DEBUG:-false}
       - CONF_mqtt=@json {"broker":"${MQTT_HOST:?set MQTT_HOST}","port":${MQTT_PORT:-1883},"username":"${MQTT_USER:-}","password":"${MQTT_PASSWORD:-}"}
       - CONF_rakoData=@json {"bridge_host":"${RAKO_BRIDGE_HOST:?set RAKO_BRIDGE_HOST}"}
+      # Seconds from fully open to fully closed, by "room/channel"
+      - CONF_blinds=@json {"default_travel_time":30,"travel_times":{}}
       - TZ=${TZ:-UTC}
     logging:
       driver: json-file

@@ -11,8 +11,12 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
-UP, DOWN, STOP, FADE, SET_LEVEL = 0x01, 0x02, 0x0F, 0x32, 0x34
-COVER, LIGHT = "cover/bay_left", "light/study_lamp"
+UP, DOWN, STOP, SCENE, FADE, SET_LEVEL = 0x01, 0x02, 0x0F, 0x31, 0x32, 0x34
+LEFT, RIGHT, BOTH, PATIO = "cover/bay_left", "cover/bay_right", "cover/bay_bay_all", "cover/patio_spikes"
+LAMP, SPOTS, STUDY = "light/study_lamp", "light/study_spots", "light/study_study_all"
+TRAVEL = 6.0  # Same as CONF_blinds in run.sh
+# Levels of scenes 1-17 for the lamp and the spots
+LEVELS = {1: [255, 200, 13] + [0] * 14, 2: [255, 0, 40] + [0] * 14}
 XML = Path(__file__).with_name("rako.xml").read_bytes()
 
 topics: dict[str, str] = {}
@@ -21,6 +25,24 @@ udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 udp.bind(("", 9761))
 failures: list[str] = []
 births: list[str] = []  # Live Home Assistant status messages
+
+
+class Motor:
+    """A blind that keeps going after the button is released, until scene 3 or the end."""
+
+    def __init__(self) -> None:
+        self.start, self.direction, self.since = 40.0, 0, 0.0
+
+    def position(self) -> float:
+        moved = self.direction * (time.monotonic() - self.since) / TRAVEL * 100
+        return min(100.0, max(0.0, self.start + moved))
+
+    def drive(self, direction: int) -> None:
+        self.start, self.direction, self.since = self.position(), direction, time.monotonic()
+
+
+motors = {1: Motor(), 2: Motor()}
+ignore_next = threading.Event()
 
 
 class Web(BaseHTTPRequestHandler):
@@ -44,10 +66,20 @@ def serve_udp() -> None:
     while True:
         data, sender = udp.recvfrom(256)
         if data[:1] == b"Q":
-            udp.sendto(b"\x58\x00", sender)
+            records = b"".join(bytes([4, 0x80, 5, c, *levels]) for c, levels in LEVELS.items())
+            udp.sendto(b"\x58" + records + bytes([-sum(records) % 256]), sender)
         elif data[:1] == b"R":
+            if ignore_next.is_set():
+                ignore_next.clear()
+                continue
+            room, channel, command = data[3:6]
             udp.sendto(b"AOK\r\n", sender)
-            commands.put((data[3], data[4], data[5]))
+            commands.put((room, channel, command))
+            direction = {UP: 1, DOWN: -1, SCENE: 0}.get(command)
+            if room == 7 and direction is not None and (command != SCENE or data[7] == 3):
+                for number, motor in motors.items():
+                    if channel in (0, number):
+                        motor.drive(direction)
             status(data[3], data[4], data[5], *data[6:-1])
 
 
@@ -84,8 +116,21 @@ def expect_commands(name: str, wanted: list[tuple[int, int, int]]) -> None:
     check(name, seen == wanted, seen)
 
 
-def action(name: str, entity: str) -> None:
-    client.publish("test/action", json.dumps({"action": name, "entity_id": entity.replace("/", ".")}), qos=1)
+def action(name: str, entity: str, **data: int) -> None:
+    client.publish("test/action", json.dumps({"action": name, "entity_id": entity.replace("/", "."), "data": data}), qos=1)
+
+
+def shown(entity: str) -> float:
+    return float(topics.get(f"ha/{entity}/current_position", "nan"))
+
+
+def expect_position(name: str, entity: str, wanted: float, seconds: float = 6) -> None:
+    check(name, wait(lambda: abs(shown(entity) - wanted) <= 6, seconds), shown(entity))
+
+
+def forget_commands() -> None:
+    while not commands.empty():
+        commands.get()
 
 
 def on_message(_client: mqtt.Client, _userdata: object, message: mqtt.MQTTMessage) -> None:
@@ -109,46 +154,88 @@ if not wait(lambda: topics.get("rako/bridge/status") == "online", 30):
     sys.exit("rakomqtt did not start")
 time.sleep(3)  # Let Home Assistant create the entities
 
-action("light.turn_on", LIGHT)
+action("light.turn_on", LAMP)
 expect_commands("light on reaches Rako", [(5, 1, SET_LEVEL)])
-expect_state("light shows on", LIGHT, "on")
+expect_state("light shows on", LAMP, "on")
+expect_state("room shows on when one light is on", STUDY, "on")
 status(5, 1, FADE, 0x81, 0, 0, 0)
 status(5, 1, STOP)
 status(5, 1, SET_LEVEL, 1, 0)
-expect_state("light still updates after a wall panel fade", LIGHT, "off")
+expect_state("light still updates after a wall panel fade", LAMP, "off")
+status(5, 0, SCENE, 1, 2)
+expect_state("scene turns on the lights that are in it", LAMP, "on")
+expect_state("scene leaves other lights off", SPOTS, "off")
+check("scene uses the level set in Rako", wait(lambda: topics.get("ha/light/study_lamp/brightness") == "200", 3),
+      topics.get("ha/light/study_lamp/brightness"))
+status(5, 1, SET_LEVEL, 1, 0)
+expect_state("room shows off when its last light goes off", STUDY, "off")
+ignore_next.set()
+action("light.turn_on", LAMP)
+expect_commands("a lost command is sent again", [(5, 1, SET_LEVEL)])
 
-action("cover.close_cover", COVER)
-expect_commands("close sends down, stop", [(7, 1, DOWN), (7, 1, STOP)])
-expect_state("cover shows closed", COVER, "closed")
-action("cover.open_cover", COVER)
-expect_commands("open sends up, stop", [(7, 1, UP), (7, 1, STOP)])
-expect_state("cover shows open", COVER, "open")
-action("cover.stop_cover", COVER)
-expect_commands("stop is unchanged: down, stop", [(7, 1, DOWN), (7, 1, STOP)])
+action("cover.close_cover", BOTH)
+expect_commands("close sends down, release", [(7, 0, DOWN), (7, 0, STOP)])
+expect_state("blind shows closing", LEFT, "closing")
+time.sleep(TRAVEL)
+expect_state("blind shows closed at the end", LEFT, "closed")
+expect_state("room shows closed", BOTH, "closed")
+
+action("cover.set_cover_position", LEFT, position=30)
+expect_commands("position moves up, then stops", [(7, 1, UP), (7, 1, STOP), (7, 1, SCENE)])
+time.sleep(1)
+check("blind really is at 30", abs(motors[1].position() - 30) <= 8, motors[1].position())
+expect_position("blind shows 30", LEFT, 30)
+expect_position("room shows the average", BOTH, 15)
+expect_state("room shows open when one blind is", BOTH, "open")
+
+action("cover.open_cover", LEFT)
+expect_commands("open sends up, release", [(7, 1, UP), (7, 1, STOP)])
+time.sleep(1.5)
+action("cover.stop_cover", LEFT)
+expect_commands("stop sends the stop scene only", [(7, 1, SCENE)])
+time.sleep(1)
+check("blind really stopped part way", motors[1].direction == 0 and 35 < motors[1].position() < 90, motors[1].position())
+expect_position("shown position matches the blind", LEFT, motors[1].position())
 
 # Captured from a real wall panel: 0xFF, then FADE, then STOP on release
-status(7, 1, 0xFF)
-status(7, 1, FADE, 0x80, 0, 0, 0)
-expect_state("wall panel up shows opening", COVER, "opening")
-status(7, 1, STOP)
-expect_state("wall panel release shows open", COVER, "open")
-status(7, 1, FADE, 0x81, 0, 0, 0)
-status(7, 1, STOP)
-expect_state("wall panel down shows closed", COVER, "closed")
+status(7, 2, 0xFF)
+status(7, 2, FADE, 0x80, 0, 0, 0)
+status(7, 2, STOP)
+expect_state("wall panel moves the shown state", RIGHT, "opening")
+status(7, 2, SCENE, 1, 3)
+expect_state("wall panel stop is shown", RIGHT, "open")
 check("both cover buttons stay enabled", topics.get("ha/cover/bay_left/assumed_state") == "true",
       topics.get("ha/cover/bay_left/assumed_state"))
 bridge_links = [t for t in topics if t.startswith("ha/binary_sensor/") and t.endswith("/state")]
-check("Rako bridge device is accepted", bool(bridge_links), sorted(t for t in topics if t.startswith("ha/")))
+check("Rako bridge device is accepted", bool(bridge_links), len(topics))
+
+forget_commands()
+action("cover.open_cover", PATIO)
+expect_commands("a light set up as a blind still switches", [(9, 1, UP), (9, 1, STOP)])
+action("cover.stop_cover", PATIO)
+expect_commands("and never gets the stop scene", [(9, 1, STOP)])
+
+before = shown(LEFT)
+print("RESTART_BRIDGE", flush=True)
+wait(lambda: topics.get("rako/bridge/status") == "offline", 20)
+wait(lambda: topics.get("rako/bridge/status") == "online", 20)
+time.sleep(2)
+action("cover.set_cover_position", LEFT, position=10)
+expect_commands("position survives a restart", [(7, 1, DOWN), (7, 1, STOP), (7, 1, SCENE)])
+time.sleep(1)
+check("and is still right", abs(motors[1].position() - 10) <= 8, (before, motors[1].position()))
 
 print("RESTART_BROKER", flush=True)
 wait(lambda: not client.is_connected(), 20)
+time.sleep(1)
+status(5, 0, SCENE, 1, 0)  # Someone turns the room off while the broker is down
 wait(client.is_connected, 20)
 births.clear()
 check("Home Assistant reconnects", wait(lambda: "online" in births, 40), births)
 time.sleep(2)  # Let it subscribe again
-while not commands.empty():
-    commands.get()
-action("light.turn_on", LIGHT)
+expect_state("a change during the outage is not lost", LAMP, "off")
+forget_commands()
+action("light.turn_on", LAMP)
 expect_commands("commands work after a broker restart", [(5, 1, SET_LEVEL)])
 
 print(f"DONE {len(failures)} failed", flush=True)

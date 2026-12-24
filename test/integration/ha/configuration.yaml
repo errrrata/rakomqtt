@@ -14,3 +14,4 @@ automation:
       - action: "{{ trigger.payload_json.action }}"
         target:
           entity_id: "{{ trigger.payload_json.entity_id }}"
+        data: "{{ trigger.payload_json.data }}"
