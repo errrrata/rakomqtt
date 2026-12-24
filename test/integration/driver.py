@@ -53,9 +53,14 @@ scenes = {5: 0}  # Last scene of each room
 
 class Web(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        self.send_response(200)
+        # Also stands in for the Home Assistant Supervisor
+        service = self.path == "/services/mqtt"
+        self.send_response(403 if service and self.headers["Authorization"] != "Bearer test" else 200)
         self.end_headers()
-        self.wfile.write(XML if self.path == "/rako.xml" else b"")
+        if service:
+            self.wfile.write(b'{"result": "ok", "data": {"host": "broker", "port": 1883}}')
+        elif self.path == "/rako.xml":
+            self.wfile.write(XML)
 
     def log_message(self, format: str, *args: object) -> None:
         pass

@@ -88,4 +88,11 @@ After changing rooms or channels in Rasoft, upload to the Rako bridge and restar
 
 ## Home Assistant add-on
 
-The repository contains add-on files (`config.yaml`, `src/run.sh`, `translations/`), but the add-on is not expected to work as packaged. It has not been tested. See [Known issues](known-issues.md#add-on-packaging).
+For Home Assistant OS or Supervised. Do not run it next to the Docker version: both would answer every command.
+
+1. Add this repository under **Settings > Apps > App store > Repositories** (called *Add-ons* before 2026).
+2. Install **Rako MQTT Bridge**. Home Assistant builds the image itself, which takes a few minutes.
+3. Set the Rako bridge address and the travel time of each blind, then start it.
+
+It uses Home Assistant's own MQTT broker unless `mqtt_host` is set.
+

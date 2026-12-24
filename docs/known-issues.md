@@ -24,12 +24,6 @@ Holding a fade button reports only the direction, so a light shows 100% after fa
 
 - Versions before December 2026 published to channels that do not exist, and those retained topics stay on the broker. They are harmless.
 
-## Add-on packaging
+## Add-on
 
-Found by reading the files, not by running the add-on:
-
-- `run.sh` needs `bashio`, which the Python base image does not have, and the `Dockerfile` does not call it.
-- `src/Dockerfile` copies a `src/` folder that does not exist at that level.
-- `port: "auto_port"` does not match the `int?` schema in `config.yaml`.
-- `translations/en.yaml` uses option names that do not match the schema.
-- The default empty `rako_bridge_host` stops the program.
+Tested with a stand-in for the Supervisor, and checked against the Supervisor's own rules. Not yet installed on a real Home Assistant.

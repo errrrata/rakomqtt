@@ -1,22 +1,25 @@
 configuration:
   rako_bridge_host:
-    name: Rako Bridge Host
-    description: IP address or hostname of your Rako bridge (leave empty for auto-discovery)
-  mqtt_host:
-    name: MQTT Broker Host
-    description: Hostname of your MQTT broker
-  mqtt_user:
-    name: MQTT Username
-    description: Username for MQTT authentication
-  mqtt_password:
-    name: MQTT Password
-    description: Password for MQTT authentication
+    name: Rako bridge address
+    description: IP address of the Rako bridge. Leave empty to search the network.
+  default_travel_time:
+    name: Blind travel time
+    description: Seconds from fully open to fully closed, for blinds not listed below.
+  blinds:
+    name: Travel time per blind
+    description: "Blind as room/channel, for example 74/1, and its travel time in seconds."
   debug:
-    name: Debug Mode
-    description: Enable detailed debug logging
-  default_fade_rate:
-    name: Default Fade Rate
-    description: Default transition speed for light changes
-network:
-  9761/tcp: Rako bridge communication
-  9761/udp: Rako bridge discovery and status
+    name: Debug logging
+    description: Log every message.
+  mqtt_host:
+    name: MQTT broker
+    description: Leave empty to use Home Assistant's own broker.
+  mqtt_port:
+    name: MQTT port
+    description: Only used with your own broker. Default 1883.
+  mqtt_username:
+    name: MQTT username
+    description: Only used with your own broker.
+  mqtt_password:
+    name: MQTT password
+    description: Only used with your own broker.

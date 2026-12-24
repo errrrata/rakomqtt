@@ -1,43 +1,30 @@
 name: "Rako MQTT Bridge"
-version: "0.3.0"
+version: "0.4.0"
 slug: "rako_mqtt_bridge"
-description: "Bridge between Rako lighting system and MQTT with extended feature support"
+description: "Links a Rako lighting bridge to Home Assistant over MQTT"
 url: "https://github.com/errrrata/rakomqtt"
 arch:
-  - armhf
-  - armv7
   - aarch64
   - amd64
-  - i386
 startup: application
 boot: auto
+# Needed to receive the Rako bridge's UDP broadcasts on port 9761
 host_network: true
 services:
-  - mqtt:need
-init: false
+  - mqtt:want
 options:
   rako_bridge_host: ""
+  default_travel_time: 30
+  blinds: []
   debug: false
-  default_fade_rate: "medium"
-  mqtt:
-    broker: "auto_broker"
-    port: "auto_port"
-    username: "auto_user"
-    password: "auto_password"
-  rako_data:
-    discover_timeout: 30
-    status_update_interval: 60
-    reconnect_interval: 300
 schema:
   rako_bridge_host: str?
+  default_travel_time: float(1,600)
+  blinds:
+    - blind: match(^[0-9]+/[0-9]+$)
+      seconds: float(1,600)
   debug: bool
-  default_fade_rate: list(instant|fast|medium|slow|very_slow|extra_slow)
-  mqtt:
-    broker: str
-    port: int?
-    username: str?
-    password: str?
-  rako_data:
-    discover_timeout: int?
-    status_update_interval: int?
-    reconnect_interval: int?
+  mqtt_host: str?
+  mqtt_port: port?
+  mqtt_username: str?
+  mqtt_password: password?

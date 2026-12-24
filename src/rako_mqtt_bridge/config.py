@@ -12,6 +12,8 @@ import logging
 from typing import Dict, Any, Optional
 from dataclasses import dataclass, field
 
+import requests
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -69,43 +71,28 @@ class ConfigManager:
             _LOGGER.error(f"Failed to load addon configuration: {e}")
             return {}
     
-    def _get_mqtt_auto_config(self) -> MQTTConfig:
-        """Get MQTT configuration with auto-discovery for Home Assistant."""
-        if self.is_addon:
-            # Try to get MQTT service info from supervisor
-            supervisor_token = os.getenv('SUPERVISOR_TOKEN')
-            if supervisor_token:
-                try:
-                    import requests
-                    headers = {
-                        'Authorization': f'Bearer {supervisor_token}',
-                        'Content-Type': 'application/json'
-                    }
-                    
-                    # Get services info
-                    response = requests.get('http://supervisor/services', headers=headers, timeout=10)
-                    if response.status_code == 200:
-                        services = response.json().get('data', {})
-                        mqtt_service = services.get('mqtt', {})
-                        
-                        if mqtt_service:
-                            return MQTTConfig(
-                                broker=mqtt_service.get('host', 'core-mosquitto'),
-                                port=mqtt_service.get('port', 1883),
-                                username=mqtt_service.get('username'),
-                                password=mqtt_service.get('password')
-                            )
-                except Exception as e:
-                    _LOGGER.warning(f"Failed to auto-discover MQTT service: {e}")
-        
-        # Fallback to default/environment
+    @staticmethod
+    def _mqtt_from_supervisor() -> MQTTConfig:
+        """Ask the Home Assistant Supervisor for its MQTT broker."""
+        response = requests.get(
+            'http://supervisor/services/mqtt',
+            headers={'Authorization': f"Bearer {os.environ['SUPERVISOR_TOKEN']}"},
+            timeout=10
+        )
+        if not response.ok:
+            raise RuntimeError("Home Assistant has no MQTT broker. Install the Mosquitto app or set mqtt_host")
+        service = response.json()['data']
+        return MQTTConfig(service['host'], service['port'], service.get('username'), service.get('password'))
+
+    @staticmethod
+    def _mqtt_from_environment() -> MQTTConfig:
         return MQTTConfig(
             broker=os.getenv('MQTT_HOST', 'core-mosquitto'),
             port=int(os.getenv('MQTT_PORT', '1883')),
             username=os.getenv('MQTT_USER'),
             password=os.getenv('MQTT_PASSWORD')
         )
-    
+
     def load_config(self) -> BridgeConfig:
         """Load configuration from appropriate source."""
         if self._config is not None:
@@ -114,31 +101,24 @@ class ConfigManager:
         _LOGGER.info(f"Loading configuration (addon mode: {self.is_addon})")
         
         if self.is_addon:
-            # Home Assistant addon mode
-            addon_config = self._load_addon_config()
-            
-            # Handle MQTT auto-configuration
-            mqtt_config = addon_config.get('mqtt', {})
-            if (mqtt_config.get('broker') in ['auto_broker', 'auto'] or 
-                mqtt_config.get('username') in ['auto_user', 'auto'] or
-                mqtt_config.get('password') in ['auto_password', 'auto']):
-                mqtt_config = self._get_mqtt_auto_config()
-            else:
+            options = self._load_addon_config()
+            if options.get('mqtt_host'):
                 mqtt_config = MQTTConfig(
-                    broker=mqtt_config.get('broker', 'core-mosquitto'),
-                    port=mqtt_config.get('port', 1883),
-                    username=mqtt_config.get('username'),
-                    password=mqtt_config.get('password')
+                    options['mqtt_host'],
+                    options.get('mqtt_port', 1883),
+                    options.get('mqtt_username'),
+                    options.get('mqtt_password')
                 )
-            
+            else:
+                mqtt_config = self._mqtt_from_supervisor()
+
             self._config = BridgeConfig(
-                debug=addon_config.get('debug', False),
+                debug=options.get('debug', False),
                 mqtt=mqtt_config,
-                rako_data=RakoConfig(
-                    bridge_host=addon_config.get('rako_bridge_host', ''),
-                    discover_timeout=addon_config.get('rako_data', {}).get('discover_timeout', 30),
-                    status_update_interval=addon_config.get('rako_data', {}).get('status_update_interval', 60),
-                    reconnect_interval=addon_config.get('rako_data', {}).get('reconnect_interval', 300)
+                rako_data=RakoConfig(bridge_host=options.get('rako_bridge_host', '')),
+                blinds=BlindsConfig(
+                    options.get('default_travel_time', 30),
+                    {item['blind']: item['seconds'] for item in options.get('blinds', [])}
                 )
             )
         else:
@@ -158,9 +138,9 @@ class ConfigManager:
                     )
                 except json.JSONDecodeError:
                     _LOGGER.warning("Failed to parse CONF_mqtt JSON, using fallback")
-                    mqtt_config = self._get_mqtt_auto_config()
+                    mqtt_config = self._mqtt_from_environment()
             else:
-                mqtt_config = self._get_mqtt_auto_config()
+                mqtt_config = self._mqtt_from_environment()
             
             # Parse Rako data from environment  
             rako_env = os.getenv('CONF_rakoData')

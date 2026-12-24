@@ -43,6 +43,8 @@ Or with Python 3.12: `pip install -r requirements-dev.txt && pytest`.
 
 ### End-to-end test
 
+Run it once more with `ADDON=1` in front to test the add-on settings.
+
 Runs the image against a fake Rako bridge, a real broker and a real Home Assistant, on an isolated Docker network. It takes about a minute and removes everything afterwards.
 
 ```bash
