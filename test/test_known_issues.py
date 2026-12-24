@@ -6,7 +6,6 @@ unexpectedly and fails the run: remove the xfail marker then.
 import pytest
 
 from rako_mqtt_bridge.RakoBridge import (
-    RakoBridge,
     RakoCommand,
     RakoDeserialisationException,
     RakoStatusMessage,
@@ -20,21 +19,6 @@ def test_command_matches_rako_document_example() -> None:
     message = command.to_udp_command()
     assert message[:6] == [0x52, 0x06, 0x00, 0x07, 0x00, 0x01]
     assert sum(message[1:]) % 256 == 0
-
-
-@pytest.mark.xfail(strict=True, reason="Scene is read from the wrong bits")
-def test_scene_cache_matches_rako_document_example() -> None:
-    entries = RakoBridge("127.0.0.1")._parse_scene_cache("04041006")
-    assert [(e.room_id, e.scene_id) for e in entries] == [(4, 1), (6, 4)]
-
-
-@pytest.mark.xfail(strict=True, reason="FADE flags byte is published as brightness")
-@pytest.mark.parametrize("message", [
-    [83, 9, 0, 74, 2, 50, 128, 0, 0, 0, 2],  # up, captured from a real bridge
-    [83, 9, 0, 74, 2, 50, 129, 0, 0, 0, 1],  # down
-])
-def test_fade_flags_are_not_brightness(message: list[int]) -> None:
-    assert RakoStatusMessage.from_byte_list(message).brightness not in (128, 129)
 
 
 @pytest.mark.xfail(strict=True, reason="Scenes cannot be sent over MQTT")

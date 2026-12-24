@@ -6,7 +6,6 @@ from dataclasses import dataclass
 import socket
 from functools import lru_cache
 import asyncio
-import aiohttp
 
 from rako_mqtt_bridge.model import mqtt_payload_schema
 
@@ -214,25 +213,17 @@ class RakoStatusMessage:
                     command=command,
                 )
             case RakoCommandType.FADE:
-                # FADE command (0x32) - extract brightness from first data byte
-                brightness = data[0] if data else 0
+                # First data byte is flags. Bit 0: 0 = up, 1 = down
+                going_down = bool(data[0] & 0x01)
                 return cls(
                     room_id=room_id,
                     channel_id=channel_id,
-                    command=command,
-                    brightness=brightness,
+                    command=RakoCommandType.FADE_DOWN if going_down else RakoCommandType.FADE_UP,
+                    brightness=0 if going_down else 255,
                 )
             case RakoCommandType.STATUS_UPDATE:
-                # For STATUS_UPDATE (0xFF), extract brightness from data if available
-                # The data format for 0xFF messages is typically a single byte representing the brightness level
-                brightness = data[0] if data else 0
-                _LOGGER.debug(f"STATUS_UPDATE received - Room: {room_id}, Channel: {channel_id}, Brightness: {brightness}, Data: {data}")
-                return cls(
-                    room_id=room_id,
-                    channel_id=channel_id,
-                    command=command,
-                    brightness=brightness,
-                )
+                # Sent just before some fades. Carries no state.
+                raise RakoDeserialisationException('Status update without state')
             case RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY:
                 # Legacy scene commands from physical buttons
                 # Map command to scene number
@@ -415,12 +406,6 @@ class RakoCommand:
         command.append(checksum)
 
         return command
-
-@dataclass
-class SceneCacheEntry:
-    """Represents a single scene cache entry."""
-    room_id: int
-    scene_id: int
 
 @dataclass
 class LevelCacheEntry:
@@ -611,41 +596,6 @@ class RakoBridge:
             _LOGGER.debug(f"Parsed {len(entries)} level cache entries")
         else:
             _LOGGER.debug("No level cache entries found")
-        return entries
-
-    async def get_scene_cache(self) -> List[SceneCacheEntry]:
-        """Get current scene cache from bridge.
-
-        Format example: 0x04041006 represents:
-        - Room 4 Scene 1
-        - Room 6 Scene 4
-        """
-        try:
-            async with aiohttp.ClientSession() as session:
-                url = f"http://{self.host}/scenes.htm"
-                async with session.get(url) as response:
-                    content = await response.text()
-                    return self._parse_scene_cache(content)
-        except Exception as e:
-            _LOGGER.error(f"Failed to get scene cache: {e}")
-            return []
-
-    def _parse_scene_cache(self, cache_content: str) -> List[SceneCacheEntry]:
-        """Parse scene cache hex string into entries."""
-        entries = []
-        # Remove 0x prefix if present and process in 4-character chunks
-        cache_content = cache_content.replace('0x', '')
-        for i in range(0, len(cache_content), 4):
-            chunk = cache_content[i:i+4]
-            if len(chunk) == 4:
-                try:
-                    value = int(chunk, 16)
-                    scene_id = (value >> 12) & 0x0F  # First 4 bits
-                    room_id = value & 0x3FF         # Last 10 bits
-                    entries.append(SceneCacheEntry(room_id=room_id, scene_id=scene_id))
-                except ValueError:
-                    _LOGGER.warning(f"Invalid scene cache entry: {chunk}")
-                    continue
         return entries
 
     @classmethod
@@ -846,33 +796,23 @@ class RakoBridge:
                         "scene": rako_status_message.scene
                     }
                 }
-            case RakoCommandType.FADE:
-                return {
-                    "state": 'ON' if rako_status_message.brightness else 'OFF',
-                    "brightness": rako_status_message.brightness,
-                    "action": "fade"
-                }
             case RakoCommandType.FADE_UP:
                 return {
                     "state": "ON",
                     "brightness": 255,
-                    "action": "opening"
+                    "action": "opening",
+                    "cover": "opening"
                 }
             case RakoCommandType.FADE_DOWN:
                 return {
                     "state": "ON",
                     "brightness": 0,
-                    "action": "closing"
+                    "action": "closing",
+                    "cover": "closing"
                 }
             case RakoCommandType.STOP:
                 return {
                     "action": "stopped"
-                }
-            case RakoCommandType.STATUS_UPDATE:
-                return {
-                    "state": 'ON' if rako_status_message.brightness else 'OFF',
-                    "brightness": rako_status_message.brightness,
-                    "update_type": "status"
                 }
             case _:
                 _LOGGER.warning(f"Unsupported command type for payload: {rako_status_message.command}")

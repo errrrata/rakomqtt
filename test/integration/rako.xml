@@ -1,0 +1,6 @@
+<rako><info><version>2.5.0 TEST</version><buildDate>x</buildDate><hostName>TESTBRIDGE</hostName>
+<hostIP>x</hostIP><hostMAC>00:00:00:00:00:01</hostMAC><hwStatus>07</hwStatus><dbVersion>1</dbVersion></info>
+<rooms>
+<Room id="5"><Type>Lights</Type><Title>Study</Title><Channel id="1"><type>Default</type><Name>Lamp</Name></Channel></Room>
+<Room id="7"><Type>Blinds</Type><Title>Bay</Title><Channel id="1"><type>Default</type><Name>Left</Name></Channel></Room>
+</rooms></rako>

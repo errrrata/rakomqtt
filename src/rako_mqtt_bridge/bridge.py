@@ -33,6 +33,7 @@ class AsyncioMQTTClient:
         self._thread_pool = ThreadPoolExecutor(max_workers=1)
         self._queue_task: Optional[asyncio.Task] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._subscriptions: Dict[str, int] = {}
 
     def _on_connect(self, client: mqtt.Client, userdata: Any, flags: Dict, 
                    rc: int, properties: Optional[Any] = None) -> None:
@@ -41,6 +42,12 @@ class AsyncioMQTTClient:
         if properties:
             _LOGGER.debug(f"Connection properties: {properties}")
         self.is_connected = True
+        if self._subscriptions:
+            # Reconnected. A restarted broker has dropped our subscriptions
+            # and published our "offline" will
+            for topic, qos in list(self._subscriptions.items()):
+                client.subscribe(topic, qos)
+            client.publish("rako/bridge/status", "online", qos=1, retain=True)
         asyncio.run_coroutine_threadsafe(self._set_connected(), self._loop)
 
     async def _set_connected(self) -> None:
@@ -110,6 +117,7 @@ class AsyncioMQTTClient:
         result, mid = self.client.subscribe(topic, qos)
         if result != mqtt.MQTT_ERR_SUCCESS:
             raise Exception(f"Failed to subscribe to {topic}: {result}")
+        self._subscriptions[topic] = qos
         _LOGGER.debug(f"Subscribe initiated with message ID: {mid}")
 
     async def publish(self, topic: str, payload: Optional[str] = None, 
@@ -159,31 +167,8 @@ class RakoMQTTBridge:
         self.udp_queue: asyncio.Queue[Tuple[str, Dict[str, Any]]] = asyncio.Queue()
         self.channel_manager = ChannelStateManager(self.mqtt_client)
 
-    async def monitor_scene_cache(self) -> None:
-        """Monitor scene cache updates from bridge."""
-        while True:
-            try:
-                cache_entries = await self.rako_bridge.get_scene_cache()
-                for entry in cache_entries:
-                    # Publish scene status to MQTT
-                    topic = f"rako/room/{entry.room_id}/state"
-                    payload = {
-                        "state": "ON" if entry.scene_id > 0 else "OFF",
-                        "scene": entry.scene_id,
-                        "source": "scene_cache"
-                    }
-                    await self.mqtt_client.publish(
-                        topic,
-                        json.dumps(payload),
-                        qos=1,
-                        retain=True
-                    )
-            except Exception as e:
-                _LOGGER.error(f"Scene cache monitoring error: {e}")
-            await asyncio.sleep(5)  # Poll every 5 seconds
-
     async def monitor_level_cache(self) -> None:
-        """Monitor level cache updates from bridge and synchronize with MQTT state."""
+        """Publish the stored level of each scene when it changes."""
         _LOGGER.info("Starting level cache monitoring")
         last_cache_state = {}
         
@@ -204,7 +189,7 @@ class RakoMQTTBridge:
                     if cache_key not in last_cache_state or last_cache_state[cache_key] != entry.levels:
                         _LOGGER.debug(f"Level cache changed for room {entry.room_id}, channel {entry.channel_id}")
                         
-                        # Publish current level for each scene
+                        # Publish stored level for each scene
                         for scene_idx, level in enumerate(entry.levels[:4]):  # Only first 4 scenes
                             if level > 0:  # Only publish active scenes
                                 scene_num = scene_idx + 1
@@ -221,31 +206,6 @@ class RakoMQTTBridge:
                                     retain=True
                                 )
                         
-                        # Also publish the current active state if we can determine it
-                        # This is based on the last known scene from scene cache
-                        try:
-                            scene_cache = await self.rako_bridge.get_scene_cache()
-                            for scene_entry in scene_cache:
-                                if scene_entry.room_id == entry.room_id:
-                                    current_level = entry.levels[scene_entry.scene_id - 1] if scene_entry.scene_id <= len(entry.levels) else 0
-                                    if current_level > 0:
-                                        state_topic = f"rako/room/{entry.room_id}/channel/{entry.channel_id}/state"
-                                        state_payload = {
-                                            "state": "ON",
-                                            "brightness": current_level,
-                                            "scene": scene_entry.scene_id,
-                                            "source": "level_cache_sync"
-                                        }
-                                        await self.mqtt_client.publish(
-                                            state_topic,
-                                            json.dumps(state_payload),
-                                            qos=1,
-                                            retain=True
-                                        )
-                                    break
-                        except Exception as e:
-                            _LOGGER.debug(f"Could not synchronize scene state: {e}")
-                
                 # Only update state if we had changes
                 if current_cache_state != last_cache_state:
                     last_cache_state = current_cache_state
@@ -253,7 +213,7 @@ class RakoMQTTBridge:
             except Exception as e:
                 _LOGGER.error(f"Level cache monitoring error: {e}")
                 
-            # Poll every 30 seconds (less frequent than scene cache)
+            # Poll every 30 seconds 
             await asyncio.sleep(30)
 
     @asynccontextmanager

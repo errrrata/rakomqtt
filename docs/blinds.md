@@ -8,12 +8,27 @@
 | Close | `FADE_DOWN`, then `STOP` |
 | Stop, after an open or close from Home Assistant | The **opposite** `FADE`, then `STOP` |
 | Stop, otherwise | `STOP` |
-| Set position | Nothing: the message is rejected |
 
-Home Assistant never shows a blind's state or position:
+### State
 
-- It expects `open`, `closed`, `opening`, `closing` or `stopped`, but receives JSON. Each update logs `Payload is not supported`.
-- The advertised position topic is never published to.
+The Rako bridge does not say where a blind is, only which way it was told to go:
+
+| Last message | State in Home Assistant |
+|---|---|
+| Up, button held | `opening` |
+| Up, then released | `open` |
+| Down, button held | `closing` |
+| Down, then released | `closed` |
+| Scene or level | Not changed |
+
+So the state is a best guess:
+
+- A blind stopped part way down still shows `closed`.
+- Stop sends the opposite direction, so stopping a blind on its way up shows `closed`.
+- The state changes when the command is sent, not when the blind arrives.
+- After an update from an older version it is `unknown` until the blind first moves.
+
+Entities are marked as *assumed state*, which keeps both the open and close buttons enabled. There is no position slider.
 
 The extra `STOP` after each move is deliberate. In testing in November 2025, repeated or reversed commands were ignored without it.
 

@@ -1,0 +1,7 @@
+{"version": 1, "minor_version": 5, "key": "core.config_entries", "data": {"entries": [
+  {"created_at": "2026-01-01T00:00:00+00:00", "modified_at": "2026-01-01T00:00:00+00:00",
+   "data": {"broker": "broker", "port": 1883, "protocol": "5"}, "options": {"discovery": true},
+   "disabled_by": null, "discovery_keys": {}, "domain": "mqtt", "entry_id": "testmqtt",
+   "version": 2, "minor_version": 1, "pref_disable_new_entities": false, "pref_disable_polling": false,
+   "source": "user", "subentries": [], "title": "broker", "unique_id": null}
+]}}

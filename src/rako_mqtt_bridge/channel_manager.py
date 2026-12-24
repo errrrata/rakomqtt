@@ -27,7 +27,7 @@ class ChannelState:
             return True
 
         # Compare key state fields (excluding 'action' to avoid blocking movement)
-        key_fields = ['state', 'brightness', 'scene']
+        key_fields = ['state', 'brightness', 'scene', 'cover']
 
         for field in key_fields:
             if self.last_payload.get(field) != new_payload.get(field):
@@ -40,6 +40,19 @@ class ChannelState:
         self.last_payload = payload.copy()
         self.last_updated = datetime.now()
         self.source = source
+
+
+def settled_payload(last_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Full state after a fade button is released.
+
+    Rako's STOP message carries no state, but Home Assistant needs one.
+    """
+    payload = {**last_payload, 'action': 'stopped'}
+    if payload.get('cover') == 'opening':
+        payload['cover'] = 'open'
+    elif payload.get('cover') == 'closing':
+        payload['cover'] = 'closed'
+    return payload
 
 
 class ChannelStateManager:
@@ -145,7 +158,13 @@ class ChannelStateManager:
             self._channel_states[channel_key] = ChannelState(room_id, channel_id)
             
         channel_state = self._channel_states[channel_key]
-        
+
+        if payload.get('action') == 'stopped':
+            if not channel_state.last_payload:
+                _LOGGER.debug(f"Ignoring stop with no known state for room {room_id}, channel {channel_id}")
+                return
+            payload = settled_payload(channel_state.last_payload)
+
         # Check if this is a meaningful change
         if not channel_state.has_changed(payload):
             _LOGGER.debug(f"Skipping unchanged state for room {room_id}, channel {channel_id}")

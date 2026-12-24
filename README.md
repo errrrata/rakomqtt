@@ -11,11 +11,12 @@ It runs as a single Docker container next to your MQTT broker.
 | Lights: on, off, brightness | Works |
 | Switches: on, off | Works |
 | Updates from wall panels and the Rako app | Works for on/off, levels and scenes 1-4 |
-| Blinds: open, close | Commands work |
-| Blinds: state and position in Home Assistant | **Does not work**: the state stays unknown |
+| Blinds: open, close | Works |
+| Blinds: open/closed state | Best guess from the last direction, see [Blinds](docs/blinds.md) |
+| Blinds: position | Not supported |
 | Blinds: stop | Sends a reverse command, see [Blinds](docs/blinds.md) |
 | Rako scenes over MQTT | Not supported |
-| Reconnecting after an MQTT broker restart | **Incomplete**: restart this container too |
+| Reconnecting after an MQTT broker restart | Works |
 | Home Assistant add-on | Not working as packaged, use Docker |
 
 Read [Known issues](docs/known-issues.md) before relying on it.

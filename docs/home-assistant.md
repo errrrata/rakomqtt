@@ -22,6 +22,8 @@ Each Rako room becomes a device. Each channel becomes an entity, plus one named 
 
 The type comes from the Rako configuration, not from the hardware. A light set to "Blinds" in Rasoft appears as a cover. Correct it in Rasoft, upload to the bridge, restart the container, then remove the old entity as described below.
 
+The Rako bridge is a device too, with an "MQTT link" sensor that shows whether this program is connected.
+
 Unique IDs are `rako_room_<room>_channel_<channel>`. Entity IDs are chosen by Home Assistant from the names, so look them up rather than guessing.
 
 ## Automations
@@ -43,12 +45,8 @@ Use the normal actions:
 
 - `transition` does not select a fade time. See [Protocol](protocol.md#fade-rates).
 - `cover.stop_cover` normally sends the **opposite direction**, not a plain stop. Read [Blinds](blinds.md) before using it.
-- Do not use a cover's state as a condition. It stays `unknown`.
-- `cover.set_cover_position` does nothing.
-
-## If the MQTT broker restarts
-
-Restart `rakomqtt` afterwards. Until then Home Assistant shows entities as available, but commands are lost. See [Known issues](known-issues.md#commands-are-lost-after-a-broker-restart).
+- A cover's state is a best guess. Read [Blinds](blinds.md#state) before using it as a condition.
+- Covers have no position, so `cover.set_cover_position` is not available.
 
 ## Remove an old entity
 

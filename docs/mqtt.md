@@ -21,7 +21,7 @@ Fields for `/set`:
 {"state": "ON", "brightness": 128}
 ```
 
-Unknown fields, including `scene`, cause the whole message to be rejected. **Do not send `position` or `percentage`**: they pass validation but turn the channel off.
+Unknown fields, including `scene` and `position`, cause the whole message to be rejected.
 
 ## State (published, retained)
 
@@ -31,7 +31,7 @@ Unknown fields, including `scene`, cause the whole message to be rejected. **Do 
 | `rako/room/R/channel/C/state` | JSON state |
 | `rako/room/R/channel/C/scene/S/level` | Stored level for scenes 1-4, not the current level |
 | `homeassistant/<type>/rako_room_R_channel_C/config` | Home Assistant discovery, sent at startup |
-| `homeassistant/device/rako_bridge/config` | Information about the Rako bridge |
+| `homeassistant/device/rako_bridge/config` | The Rako bridge device and its connection sensor |
 
 State examples:
 
@@ -39,10 +39,11 @@ State examples:
 |---|---|
 | Level or scene | `{"state": "ON", "brightness": 192}` |
 | Off | `{"state": "OFF", "brightness": 0}` |
-| Fade up / down | `{"state": "ON", "brightness": 255, "action": "opening"}` / `{"state": "ON", "brightness": 0, "action": "closing"}` |
-| Stop | `{"action": "stopped"}` |
+| Fade up | `{"state": "ON", "brightness": 255, "action": "opening", "cover": "opening"}` |
+| Fade down | `{"state": "ON", "brightness": 0, "action": "closing", "cover": "closing"}` |
+| Stop | The previous state with `"action": "stopped"`; `cover` becomes `open` or `closed`. Not sent if no state is known yet |
 
-These are sent for lights and blinds alike.
+These are sent for lights and blinds alike. Home Assistant covers read only `cover`.
 
 ## Channel 0
 

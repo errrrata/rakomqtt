@@ -48,7 +48,7 @@ Same layout, starting with `0x53` (`S`).
 | 0x32 | FADE | **flags**, level | Flags bit 0: 0 = up, 1 = down. Bit 7: default rate |
 | 0x34 | SET_LEVEL | flags, level | |
 
-0x33 and 0xFF are handled in the code but are not in Rako's document. *Observed:* 0xFF arrives without data just before some FADE messages.
+0x33 and 0xFF are not in Rako's document. *Observed:* 0xFF arrives without data just before some FADE messages, and is ignored.
 
 *Observed* FADE messages for a blind: flags `0x80` for up and `0x81` for down, followed by STOP.
 
@@ -67,7 +67,9 @@ scene = (byte0 >> 2) & 0x0f
 room  = ((byte0 & 0x03) << 8) + byte1
 ```
 
-`0x04041006` is room 4 scene 1, and room 6 scene 4. *Observed:* `scenes.htm` ends with an extra `00` and one more byte, which are not a room.
+`0x04041006` is room 4 scene 1, and room 6 scene 4. *Observed:* 13 entries in 26 bytes, all of them real rooms, with no checksum.
+
+It records scenes only. A level set afterwards does not change it, so it can disagree with the lights.
 
 Rooms controlled with fade buttons are dropped from the cache.
 

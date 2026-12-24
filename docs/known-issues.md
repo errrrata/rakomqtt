@@ -1,32 +1,22 @@
 # Known issues
 
-Checked in December 2026 against version 0.3.1. Items marked **test** have an expected-failure test in `test/test_known_issues.py`, which will flag when the bug is fixed.
+Checked in December 2026. Items marked **test** have an expected-failure test in `test/test_known_issues.py`, which will flag when the bug is fixed.
 
 ## Serious
 
-### Commands are lost after a broker restart
-The bridge subscribes to command topics once, at startup (`bridge.py`, `process_mqtt_messages`). When the broker restarts it reconnects but does not subscribe again. Entities stay available while commands go nowhere.
-*Confirmed with a test broker.* **Workaround:** restart `rakomqtt`. **Fix:** subscribe in the connect callback.
-
-### Blinds have no state in Home Assistant
-The cover discovery settings (`discovery.py`) do not match what is published. See [Blinds](blinds.md).
-
 ### Stop reverses blinds
-See [Blinds](blinds.md). Scene 3 is the likely fix but needs a test on real hardware.
+It also makes the state shown in Home Assistant wrong if you stop a blind part way up. See [Blinds](blinds.md). Scene 3 is the likely fix but needs a test on real hardware.
 
 ### Failed commands are dropped
 `send_udp_command` catches every error, so the retry and telnet fallback in `post_command` never run. The send also blocks the whole program while waiting for a reply.
 
 ## Wrong values
 
-### Fade direction is read as brightness (test)
-The first data byte of FADE (0x32) is flags, not a level. The bridge publishes brightness 128 for up and 129 for down.
+### Changes made while the MQTT broker is down can be incomplete
+Publishing raises an error while disconnected. `channel_manager.py` then stops part way, so a room-wide change may not reach every light in the room. Republishing the last known states on reconnect would fix it. Found by reading the code, not reproduced.
 
-### Scene cache is decoded wrongly (test)
-Scenes 1-3 are read as 0 and scene 4 as 1. Lights therefore do not get their current state when the bridge starts.
-
-### Status 0xFF turns entities off
-This message carries no level, but is published as `OFF`. Seen just before blind movements.
+### Changes made while the bridge is stopped are missed
+Home Assistant keeps the last state it was sent until the next change. The Rako bridge's scene cache cannot fill the gap safely: it holds the last scene, not levels set afterwards. When checked, it said "off" for two lights that were on.
 
 ### Scene brightness is assumed
 Scenes 1-4 are always reported as 255, 192, 128 and 64. Levels changed in Rasoft are ignored, although the level cache has the real ones. Scenes 5-16 raise an error in the decoder.
@@ -37,7 +27,6 @@ The high room byte of status messages is ignored, so these rooms update the wron
 ## Missing or without effect
 
 - **Scenes over MQTT (test):** `{"scene": 3}` is rejected.
-- **`position` and `percentage` on `/set`:** turn the channel off.
 - **Fade settings:** `CONF_defaultFadeRate` and `transition` do not choose a fade time. Rako's protocol has no such option.
 - **Finding the Rako bridge automatically:** an empty `bridge_host` stops the program.
 - **Curtain types:** become switches.

@@ -7,8 +7,6 @@ class MqttPayloadSchema(Schema):
     """Schema for MQTT payloads with support for different device types."""
     state = fields.Str(validate=validate.OneOf(choices=('ON', 'OFF')))
     brightness = fields.Int(validate=validate.Range(min=0, max=255))
-    percentage = fields.Int(validate=validate.Range(min=0, max=100))
-    position = fields.Int(validate=validate.Range(min=0, max=100))
     command = fields.Str(validate=validate.OneOf(choices=('OPEN', 'CLOSE', 'STOP')))
     transition = fields.Int(validate=validate.Range(min=0))
 

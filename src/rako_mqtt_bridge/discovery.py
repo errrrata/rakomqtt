@@ -4,8 +4,8 @@ import logging
 from typing import List, Dict, Any, Optional, Final, Tuple
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-import aiohttp
-from aiohttp.client_exceptions import ClientError
+
+from rako_mqtt_bridge.const import __version__
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,21 +74,15 @@ class RakoDeviceType:
             "optimistic": False
         }),
         "blinds": ("cover", {
-            "schema": "json",
             "device_class": "blind",
-            "position_template": "{{ value_json.brightness }}",
-            "set_position_template": "{{ position }}",
             "command_topic": "~/command",
-            "position_topic": "~",
-            "set_position_topic": "~/set",
             "payload_open": "OPEN",
             "payload_close": "CLOSE",
             "payload_stop": "STOP",
-            "position_open": 255,
-            "position_closed": 0,
-            "state_open": "ON",
-            "state_closed": "OFF",
-            "optimistic": False
+            # Only fades say which way a blind went. Other messages are ignored
+            "value_template": "{{ value_json.cover | default('') }}",
+            # The state is a best guess, so keep both direction buttons enabled
+            "optimistic": True
         }),
         "slider": ("light", {
             "schema": "json",
@@ -144,13 +138,6 @@ class RakoDiscovery:
     def __init__(self, mqtt_client: Any, rako_bridge_host: str):
         self.mqtt_client = mqtt_client
         self.rako_bridge_host = rako_bridge_host
-        self.device_base_info = {
-            "identifiers": [f"rako_bridge_{self.rako_bridge_host}"],
-            "name": "Rako Bridge",
-            "model": "RA-BRIDGE",
-            "manufacturer": "Rako",
-            "sw_version": "rakomqtt"
-        }
 
     async def publish_config(self, discovery_topic: str, config: Dict[str, Any]) -> None:
         """Helper method to publish discovery config."""
@@ -307,24 +294,32 @@ class RakoDiscovery:
             bridge_info = config.bridge_info
             rooms = config.rooms
 
-            # Update device info with actual bridge version
-            self.device_base_info.update({
-                "sw_version": bridge_info.version,
-                "hw_version": bridge_info.hw_status,
-                "configuration_url": f"http://{self.rako_bridge_host}"
-            })
-
             # Publish bridge device info
             await self.publish_config(
                 "homeassistant/device/rako_bridge/config",
                 {
-                    "name": bridge_info.host_name,
-                    "identifiers": [f"rako_bridge_{bridge_info.host_mac}"],
-                    "manufacturer": "Rako",
-                    "model": "Bridge",
-                    "sw_version": bridge_info.version,
-                    "hw_version": bridge_info.hw_status,
-                    "configuration_url": f"http://{self.rako_bridge_host}"
+                    "device": {
+                        "identifiers": [f"rako_bridge_{self.rako_bridge_host}"],
+                        "name": bridge_info.host_name,
+                        "manufacturer": "Rako",
+                        "model": "Bridge",
+                        "sw_version": bridge_info.version,
+                        "hw_version": bridge_info.hw_status,
+                        "configuration_url": f"http://{self.rako_bridge_host}"
+                    },
+                    "origin": {"name": "rakomqtt", "sw_version": __version__},
+                    "components": {
+                        "status": {
+                            "platform": "binary_sensor",
+                            "unique_id": "rako_bridge_status",
+                            "name": "MQTT link",
+                            "device_class": "connectivity",
+                            "entity_category": "diagnostic",
+                            "state_topic": "rako/bridge/status",
+                            "payload_on": "online",
+                            "payload_off": "offline"
+                        }
+                    }
                 }
             )
 

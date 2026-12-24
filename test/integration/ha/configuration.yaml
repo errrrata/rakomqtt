@@ -1,0 +1,16 @@
+# Minimal Home Assistant for test/integration/run.sh
+logger:
+  default: warning
+mqtt_statestream:
+  base_topic: ha
+  publish_attributes: true
+automation:
+  - alias: Run an action requested over MQTT
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: test/action
+    actions:
+      - action: "{{ trigger.payload_json.action }}"
+        target:
+          entity_id: "{{ trigger.payload_json.entity_id }}"

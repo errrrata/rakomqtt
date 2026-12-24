@@ -41,8 +41,15 @@ Or with Python 3.12: `pip install -r requirements.txt && pytest`.
 
 `test_known_issues.py` holds bugs we have not fixed yet as strict expected failures. When you fix one, the test reports an unexpected pass: remove its `xfail` marker.
 
-The tests cover message decoding and encoding only. MQTT connections, discovery, Home Assistant's reaction and real hardware are **not** covered. Check these by hand before a release:
+### End-to-end test
 
-1. Turn a light on from Home Assistant and at the wall panel.
-2. Restart the broker, then send a command.
-3. Look for `Payload is not supported` in the Home Assistant log.
+Runs the image against a fake Rako bridge, a real broker and a real Home Assistant, on an isolated Docker network. It takes about a minute and removes everything afterwards.
+
+```bash
+docker build -t rakomqtt:candidate .
+test/integration/run.sh rakomqtt:candidate [Home Assistant image]
+```
+
+It checks light and blind commands and states, wall panel messages, the Rako bridge device, and recovery from a broker restart. Run it before every release, with the Home Assistant version you use. `VERBOSE=1` adds logs.
+
+Real Rako hardware is **not** covered. After deploying, turn a light on from Home Assistant and from the wall panel, and move a blind.
