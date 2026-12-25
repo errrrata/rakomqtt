@@ -1,7 +1,7 @@
 name: "Rako MQTT Bridge"
 version: "0.5.0"
 slug: "rako_mqtt_bridge"
-description: "Links a Rako lighting bridge to Home Assistant over MQTT"
+description: "Control Rako lights and blinds. Finds your bridge and rooms by itself."
 url: "https://github.com/errrrata/rakomqtt"
 image: "ghcr.io/errrrata/rakomqtt"
 arch:
