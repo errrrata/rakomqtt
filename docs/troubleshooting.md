@@ -1,6 +1,8 @@
-# Troubleshooting
+# Troubleshooting with logs and commands
 
-Start with the log:
+For technical users. If you use the Home Assistant app, start with [If something is wrong](../DOCS.md#if-something-is-wrong) in the guide.
+
+Start with the log. For the app it is in the **Log** tab, for Docker:
 
 ```bash
 docker logs --since 10m rakomqtt

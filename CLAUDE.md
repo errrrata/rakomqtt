@@ -6,6 +6,7 @@ A Python 3.12 asyncio service that links a Rako lighting bridge to Home Assistan
 
 ## Read first
 
+- `DOCS.md`: the guide for non-technical users, shown in the app. Keep it free of jargon, with one action per step.
 - `docs/known-issues.md`: confirmed bugs. Check here before diagnosing something new.
 - `docs/development.md`: startup, code map, how to run the tests, what they do not cover
 - `docs/protocol.md`: Rako message formats, checked against Rako's documents and live traffic
@@ -20,7 +21,7 @@ A Python 3.12 asyncio service that links a Rako lighting bridge to Home Assistan
 - This repository is public. Keep addresses, room names and credentials of real installations out of it; put them in `CLAUDE.local.md`.
 - For protocol questions, use Rako's documents (`docs/vendor/README.md`) and captured traffic, not older notes in this repository.
 - `home-assistant/` holds local source checkouts, is ignored by git and is not part of this project.
-- Rebuilding replaces `rakomqtt:latest`. Tag the current image first, as described in `docs/installation.md`.
+- Rebuilding replaces `rakomqtt:latest`. Tag the current image first, as described in `docs/docker.md`.
 - When behaviour changes, update the matching document. When a known issue is fixed, remove it from `docs/known-issues.md`.
 - In documentation, state only what has been checked, and say when something is untested.
 

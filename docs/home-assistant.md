@@ -2,6 +2,8 @@
 
 ## Setup
 
+With the Home Assistant app, follow the [guide](../DOCS.md) instead. With Docker:
+
 1. Connect Home Assistant's **MQTT** integration to the same broker as this bridge, with discovery on (the default prefix is `homeassistant`).
 2. Start the container. Devices appear under **Settings > Devices & services > MQTT**.
 3. Assign areas yourself. The bridge does not suggest them.
@@ -73,7 +75,9 @@ Share either the "(All)" entity or the single blinds of a room, not both, or Goo
 
 ## Remove an old entity
 
-Discovery messages are retained on the broker, so an entity that no longer exists comes back after a restart. Clear it with an empty retained message, using the old entity type:
+Open the device in Home Assistant, select **Remove device** in the menu with the three dots, and restart this program. What still exists in Rako comes back.
+
+By hand: discovery messages are retained on the broker, so an entity that no longer exists comes back after a restart. Clear it with an empty retained message, using the old entity type:
 
 ```bash
 mosquitto_pub -h BROKER -u USER -P PASSWORD -r -n \
