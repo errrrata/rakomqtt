@@ -58,4 +58,8 @@ Real Rako hardware is **not** covered. After deploying, turn a light on from Hom
 
 ### Release
 
-Set `version` in `config.yaml`, then publish a GitHub release with the same number, such as `v0.4.0`. `.github/workflows/release.yml` builds the image and pushes it to `ghcr.io/errrrata/rakomqtt`. Home Assistant offers the update to people who use the app as soon as the new `version` is on `master`, so publish the release right after.
+The app downloads the image that matches `version` in `config.yaml`, and Home Assistant offers an update as soon as a new `version` is on `master`. So the image must exist first:
+
+1. On a branch, set `version` in `config.yaml` and describe the changes in `CHANGELOG.md`. Push the branch.
+2. Publish a GitHub release with the same number, such as `v0.4.1`, and that branch as its target. `.github/workflows/release.yml` builds the image and pushes it to `ghcr.io/errrrata/rakomqtt`.
+3. When the build has finished, merge the branch into `master`.
