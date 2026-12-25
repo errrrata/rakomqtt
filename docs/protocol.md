@@ -70,7 +70,7 @@ The code always sends 1. *Observed:* with other values, a level is often reporte
 
 Every quick click arrives as its own message.
 
-The reading of 0x33 and the following come from [Simon Leigh's notes](https://github.com/SimonLeigh/hacs_rako/blob/master/docs/BRIDGE_BEHAVIOUR.md) on a WTC-Bridge. The few 0x33 messages seen here agree with it.
+The reading of 0x33 and the following come from [Simon Leigh's notes](https://github.com/SimonLeigh/hacs_rako/blob/main/docs/BRIDGE_BEHAVIOUR.md) on a WTC-Bridge. The few 0x33 messages seen here agree with it.
 
 - Scenes set by a Rako motion sensor have bit 3 of the flags set, and are repeated every few seconds. They are not counted as presses.
 
