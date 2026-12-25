@@ -15,7 +15,7 @@ It runs as a single Docker container next to your MQTT broker.
 | Blinds: position | Estimated from travel time, see [Blinds](docs/blinds.md) |
 | Rako scenes over MQTT | Works |
 | Reconnecting after an MQTT broker restart | Works |
-| Home Assistant add-on | Passes the tests, not yet installed on a real system |
+| Home Assistant app (add-on) | Works, tested on a Supervised installation |
 
 Read [Known issues](docs/known-issues.md) before relying on it.
 
