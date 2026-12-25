@@ -52,7 +52,8 @@ Notes:
 | `CONF_mqtt` | yes | `@json` object with `broker`, `port`, `username`, `password` |
 | `CONF_rakoData` | yes | `@json` object with `bridge_host`, the Rako bridge's IP address or name |
 | `CONF_blinds` | for blinds | `@json` object with `default_travel_time` (30 if absent) and `travel_times`. See [Blinds](blinds.md#position-is-an-estimate) |
-| `CONF_debug` | no | `true` logs every message. This is very noisy |
+| `CONF_debug` | no | `true` logs every message, with room names. This is very noisy |
+| `CONF_report` | no | `true` logs what is needed for a [report](report.md) |
 
 If `CONF_mqtt` is absent, `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER` and `MQTT_PASSWORD` are used. If `CONF_rakoData` is absent, `RAKO_BRIDGE_HOST` is used.
 

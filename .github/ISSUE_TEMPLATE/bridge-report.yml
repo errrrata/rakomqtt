@@ -1,0 +1,43 @@
+name: Rako bridge report
+description: Something Rako does not work, or you have equipment we have not tested
+body:
+  - type: markdown
+    attributes:
+      value: |
+        First [make a report](https://github.com/errrrata/rakomqtt/blob/master/docs/report.md). This page is public, so read the log before you post it. Do not post `rako.xml`.
+  - type: input
+    id: bridge
+    attributes:
+      label: Rako bridge or hub
+      placeholder: For example WA-Bridge, RA-Bridge, WTC-Bridge or Hub
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What does not work, or what have you tested?
+    validations:
+      required: true
+  - type: textarea
+    id: actions
+    attributes:
+      label: What did you do while the report was on, and when?
+      placeholder: |
+        14:02:10 pressed Off on the wall panel, the light went off
+        14:02:20 moved the blind up from Home Assistant, nothing happened
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag the log file here, or paste the text.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Privacy
+      options:
+        - label: I have read the log, and there is nothing in it that I want to keep private.
+          required: true

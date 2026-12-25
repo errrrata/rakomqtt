@@ -1,5 +1,5 @@
 name: "Rako MQTT Bridge"
-version: "0.4.0"
+version: "0.4.1"
 slug: "rako_mqtt_bridge"
 description: "Links a Rako lighting bridge to Home Assistant over MQTT"
 url: "https://github.com/errrrata/rakomqtt"
@@ -18,6 +18,7 @@ options:
   default_travel_time: 30
   blinds: []
   debug: false
+  report: false
 schema:
   rako_bridge_host: str?
   default_travel_time: float(1,600)
@@ -25,6 +26,7 @@ schema:
     - blind: match(^[0-9]+/[0-9]+$)
       seconds: float(1,600)
   debug: bool
+  report: bool
   mqtt_host: str?
   mqtt_port: port?
   mqtt_username: str?

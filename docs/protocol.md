@@ -65,10 +65,14 @@ The code always sends 1. *Observed:* with other values, a level is often reporte
 | Press | Command | Length byte |
 |---|---|---|
 | Scene or off | 0x31 SET_SCENE | 10 (echo of a command: 7) |
-| Scene or off | 0x33, last data byte is the scene | 8 |
+| On or off, for buttons that toggle | 0x33 with flags, level, and 1 for on or 0 for off | 8 |
 | Raise, lower | 0x32 FADE, then 0x0F STOP on release | 9, then 5 |
 
 Every quick click arrives as its own message.
+
+The reading of 0x33 and the following come from [Simon Leigh's notes](https://github.com/SimonLeigh/hacs_rako/blob/master/docs/BRIDGE_BEHAVIOUR.md) on a WTC-Bridge. The few 0x33 messages seen here agree with it.
+
+- Scenes set by a Rako motion sensor have bit 3 of the flags set, and are repeated every few seconds. They are not counted as presses.
 
 ## Scene cache
 

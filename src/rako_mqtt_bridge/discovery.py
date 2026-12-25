@@ -5,7 +5,7 @@ from typing import List, Dict, Any, Optional, Final, Tuple
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from rako_mqtt_bridge import buttons
+from rako_mqtt_bridge import buttons, report
 from rako_mqtt_bridge.const import __version__
 
 _LOGGER = logging.getLogger(__name__)
@@ -392,6 +392,7 @@ class RakoDiscovery:
             )
 
             _LOGGER.info(f"Found {len(rooms)} rooms in bridge configuration")
+            report.layout(bridge_info, rooms)
 
             for room in rooms:
                 _LOGGER.debug(f"Processing room: {room}")

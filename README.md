@@ -47,6 +47,10 @@ docker compose logs -f
 
 To add it to a compose file you already have, copy the snippet in [Installation](docs/installation.md#add-it-to-an-existing-compose-file).
 
+## Other Rako bridges
+
+Tested only with a WA-Bridge. If you have another one, or something Rako that does not work, please [send a report](docs/report.md). It takes a few minutes.
+
 ## Documentation
 
 - [Installation and configuration](docs/installation.md)

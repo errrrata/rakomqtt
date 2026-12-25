@@ -10,6 +10,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
 import paho.mqtt.client as mqtt
 
+from rako_mqtt_bridge import report
 from rako_mqtt_bridge.blinds import BlindController
 from rako_mqtt_bridge.buttons import ButtonWatcher
 from rako_mqtt_bridge.config import BlindsConfig
@@ -325,6 +326,7 @@ class RakoMQTTBridge:
                     continue
                     
                 _LOGGER.debug(f"Received UDP data: {list(data)}")
+                report.received(data)
                 await self.buttons.handle(list(data))
                 processed = RakoBridge.process_udp_bytes(list(data))
                 

@@ -34,7 +34,7 @@ if [ "${ADDON:-}" ]; then  # As a Home Assistant add-on
   SETTINGS=(-v "$HERE/options.json:/data/options.json:ro" -e SUPERVISOR_TOKEN=test)
 else
   SETTINGS=(-e 'CONF_mqtt=@json {"broker":"broker"}' -e 'CONF_rakoData=@json {"bridge_host":"rako"}'
-    -e 'CONF_blinds=@json {"default_travel_time":6}')
+    -e 'CONF_blinds=@json {"default_travel_time":6}' -e CONF_report=true)
 fi
 if wait_for HA_READY 200; then
   docker run -d --name "$ID-bridge" --network "$ID" --network-alias rakomqtt --memory 256m --cpus 1 \
@@ -44,6 +44,13 @@ if wait_for HA_READY 200; then
 fi
 RESULT=$(timeout 90 docker wait "$ID-rako")
 docker logs "$ID-rako" 2>&1 | grep -v Deprecat
+echo "--- Report"
+LOG=$(docker logs "$ID-bridge" 2>&1)
+for part in "Report bridge" "Report room" "Report received 53" "Report sent 52.*AOK"; do
+  grep -q "$part" <<<"$LOG" && echo "PASS log has: $part" || { echo "FAIL log lacks: $part"; RESULT=1; }
+done
+# Names from rako.xml
+if grep -E 'Study|Lamp|Spots|Bay|Left|Right|Patio|Spikes' <<<"$LOG"; then echo "FAIL the log shows names"; RESULT=1; else echo "PASS the log shows no names"; fi
 echo "--- Home Assistant MQTT warnings"
 docker logs "$ID-ha" 2>&1 | grep -E 'components\.mqtt|KeyError' | grep -viE 'connect|No ACK' | cut -c1-230 | sort -u | head -8
 if [ "${VERBOSE:-}" ]; then docker logs "$ID-bridge" 2>&1 | grep -E 'ERROR|WARNING|Traceback' | sort | uniq -c | head; docker logs "$ID-ha" 2>&1 | tail -15; fi

@@ -80,3 +80,10 @@ def test_command_matches_rako_document_example() -> None:
     message = command.to_udp_command()
     assert message[:6] == [0x52, 0x06, 0x00, 0x07, 0x00, 0x01]
     assert sum(message[1:]) % 256 == 0
+
+
+@pytest.mark.parametrize(("data", "state", "brightness"), [((128, 200, 1), "ON", 200), ((128, 255, 0), "OFF", 0)])
+def test_toggle_button_carries_its_own_level(data: tuple[int, int, int], state: str, brightness: int) -> None:
+    result = RakoBridge.process_udp_bytes([83, 8, 0, 158, 0, 51, *data, 0])
+    assert result is not None
+    assert result[1] == {"state": state, "brightness": brightness}

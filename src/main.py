@@ -14,6 +14,7 @@ import signal
 from contextlib import suppress
 from typing import NoReturn, Optional
 
+from rako_mqtt_bridge import report
 from rako_mqtt_bridge.config import config_manager, BridgeConfig
 from rako_mqtt_bridge.bridge import RakoMQTTBridge
 from rako_mqtt_bridge.RakoBridge import RakoBridge
@@ -156,6 +157,8 @@ async def main_async() -> None:
     _LOGGER.info(f"Configuration: MQTT={config.mqtt.broker}:{config.mqtt.port}, "
                 f"Rako host={config.rako_data.bridge_host or 'auto-discover'}, "
                 f"Debug={config.debug}")
+    if config.report:
+        report.enable()
 
     # Get the event loop
     loop = asyncio.get_running_loop()

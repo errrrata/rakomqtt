@@ -23,6 +23,10 @@ Timestamps use the container's `TZ`, which may differ from your local time.
 | Google Home does not find or control a blind | Not shared, or not synced | See [Google Home](home-assistant.md#google-home) |
 | Light shows 100% after holding a fade button | Rako reports only the direction | See [Known issues](known-issues.md#light-level-after-a-fade-is-a-guess) |
 
+## Send us a report
+
+If something does not work with your Rako bridge, [send a report](report.md). It shows what your bridge says, without names or passwords.
+
 ## Watch the traffic
 
 ```bash
