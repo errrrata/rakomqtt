@@ -55,3 +55,7 @@ test/integration/run.sh rakomqtt:candidate [Home Assistant image]
 It checks light and blind commands and states, wall panel messages, the position of a simulated blind, lost commands, and recovery from restarts and outages. Run it before every release, with the Home Assistant version you use. `VERBOSE=1` adds logs.
 
 Real Rako hardware is **not** covered. After deploying, turn a light on from Home Assistant and from the wall panel, and move a blind.
+
+### Release
+
+Set `version` in `config.yaml`, then publish a GitHub release with the same number, such as `v0.4.0`. `.github/workflows/release.yml` builds the image and pushes it to `ghcr.io/errrrata/rakomqtt`. This has not been used yet.

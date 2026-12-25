@@ -1,6 +1,6 @@
 # Official Rako documents
 
-These are Rako Controls' copyright, so newer downloads are kept out of git. Save them in this folder if you want local copies. Links checked in December 2026.
+These are Rako Controls' copyright, so they are kept out of git. Save them in this folder if you want local copies. Links checked in December 2026.
 
 | Document | Useful for |
 |---|---|
@@ -10,8 +10,6 @@ These are Rako Controls' copyright, so newer downloads are kept out of git. Save
 | [Blind and Curtain Control, older sheet](https://rakocontrols.com/media/2627/blind-and-curtain-control-application-sheet.pdf) | Default scenes for blinds |
 | [RACUB manual, older version](https://rakocontrols.com/media/1322/racub-instruction-manual.pdf) | Relay behaviour per scene, momentary action |
 | [RACUB manual, 2026](https://rakocontrols.com/media/4032/racub-instruction-manual.pdf) | Fade button options: none, momentary, latching |
-
-`accessing-the-rako-bridge-v2.2.0.pdf` was already in the repository and is kept for reference.
 
 ## Related projects
 

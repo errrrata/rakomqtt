@@ -1,53 +1,39 @@
-name: Build and Publish to Docker Hub
+name: Publish image
 
+# Publishing a GitHub release builds the image and pushes it to
+# ghcr.io/<owner>/rakomqtt, tagged with the release's version and "latest".
 on:
   release:
-    types: [created]
+    types: [published]
 
-env:
-  DOCKERHUB_HOSTNAME: "docker.io"
-  DOCKERHUB_LIBRARY: marengaz
-  DOCKERHUB_IMAGE: rakomqtt
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  setup-build-publish-deploy:
-    name: Setup, Build, Publish
+  publish:
     runs-on: ubuntu-latest
     steps:
-
-    - name: Checkout
-      uses: actions/checkout@v2
-
-    - name: Set image id
-      run: echo "::set-env name=IMAGE_ID::$DOCKERHUB_HOSTNAME/$DOCKERHUB_LIBRARY/$DOCKERHUB_IMAGE"
-
-    - name: Pull old image
-      run: docker pull $IMAGE_ID:latest
-
-    - name: Build image
-      run: docker build . --file Dockerfile --tag $IMAGE_ID --cache-from $IMAGE_ID:latest
-
-    - name: Log into dockerhub
-      run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login $DOCKERHUB_HOSTNAME -u ${{ secrets.DOCKERHUB_USERNAME }} --password-stdin
-
-    - name: Push image
-      run: |
-        echo "${{ github.ref }}"
-        echo "${{ github.sha }}"
-        echo "${{ github.base_ref }}"
-        echo "${{ github.head_ref }}"
-
-        # Strip git ref prefix from version
-        VERSION=$(echo "${{ github.ref }}" | sed -e 's,.*/\(.*\),\1,')
-
-        # Strip "v" prefix from tag name
-        [[ "${{ github.ref }}" == "refs/tags/"* ]] && VERSION=$(echo $VERSION | sed -e 's/^v//')
-
-        echo IMAGE_ID=$IMAGE_ID
-        echo VERSION=$VERSION
-
-        docker tag $IMAGE_ID $IMAGE_ID:$VERSION
-        docker push $IMAGE_ID:$VERSION
-
-        docker tag $IMAGE_ID $IMAGE_ID:latest
-        docker push $IMAGE_ID:latest
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches config.yaml
+        run: |
+          grep -qx "version: \"${GITHUB_REF_NAME#v}\"" config.yaml
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/rakomqtt
+          tags: type=semver,pattern={{version}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
