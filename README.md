@@ -51,6 +51,6 @@ To add it to a compose file you already have, copy the snippet in [Installation]
 
 ## License and credits
 
-[MIT](LICENSE). Derived from [marengaz/rakomqtt](https://github.com/marengaz/rakomqtt) by Ben Marengo, also MIT.
+[MIT](LICENSE). This project started as a fork of [marengaz/rakomqtt](https://github.com/marengaz/rakomqtt) by Ben Marengo and has since been rewritten. A small part of the original message decoding remains.
 
 This is an unofficial project, not affiliated with or endorsed by Rako Controls.
