@@ -8,6 +8,9 @@ from contextlib import asynccontextmanager
 
 _LOGGER = logging.getLogger(__name__)
 
+QUERY = b"Q"
+QUERY_END = b"X\xff"
+
 
 @asynccontextmanager  
 async def broadcast_socket(timeout: float = 5.0) -> AsyncIterator[socket.socket]:
@@ -38,7 +41,15 @@ def _exchange(host: str, port: int, command: bytes, timeout: float) -> bytes:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.settimeout(timeout)
         sock.sendto(command, (host, port))
-        return sock.recv(2048)
+        reply = sock.recv(2048)
+        if command[:1] == QUERY:
+            # The bridge sends the rest to whoever asks next, who would take it for their own answer
+            try:
+                while not sock.recv(2048).startswith(QUERY_END):
+                    pass
+            except TimeoutError:
+                _LOGGER.debug("The reply to a query had no end")
+        return reply
 
 
 async def udp_query(host: str, port: int, command: bytes, timeout: float = 5.0) -> Optional[bytes]:

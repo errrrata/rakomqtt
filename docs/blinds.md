@@ -32,11 +32,13 @@ Rako never reports where a blind is. The position is calculated from how long th
 
 This is the number of seconds from fully open to fully closed. The same time is used in both directions. Until you set it, 30 seconds is assumed.
 
-In Home Assistant, tap the blind, then the three dots, then **Device info**. To measure:
+To measure:
 
-1. Press **Measure**, followed by the name of the blind. The blind opens.
-2. When it is fully open, press the button again. The blind starts to close. If you do not press, this happens by itself after a minute.
-3. Press the button once more at the moment the blind is fully closed. The time is saved.
+1. In Home Assistant, open **Settings**, then **Devices & services**, then the **Devices** tab.
+2. Search for the name of the room as set in Rako, and open it.
+3. Press **Measure**, followed by the name of the blind. The blind opens.
+4. When it is fully open, press the button again. The blind starts to close. If you do not press, this happens by itself after a minute.
+5. Press the button once more at the moment the blind is fully closed. The time is saved.
 
 The **measurement** of the blind on the same page says what to do next, and shows the result. Presses in the first 5 seconds of closing are ignored.
 

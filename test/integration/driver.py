@@ -75,6 +75,11 @@ def status(room: int, channel: int, command: int, *data: int) -> None:
     udp.sendto(bytes(message + [-sum(body) % 256]), ("rakomqtt", 9761))
 
 
+def end_query(entries: int, sender: tuple[str, int]) -> None:
+    body = [0xFF, 0, entries]
+    udp.sendto(bytes([0x58, *body, -sum(body) % 256]), sender)
+
+
 def serve_udp() -> None:
     while True:
         data, sender = udp.recvfrom(256)
@@ -83,9 +88,11 @@ def serve_udp() -> None:
         elif data[:2] == b"Q\x01":
             records = b"".join(bytes([scene << 2, room]) for room, scene in scenes.items())
             udp.sendto(bytes([0x43, len(records) + 1]) + records + bytes([-sum(records) % 256]), sender)
+            end_query(len(scenes), sender)
         elif data[:1] == b"Q":
             records = b"".join(bytes([4, 0x80, 5, c, *levels]) for c, levels in LEVELS.items())
             udp.sendto(b"\x58" + records + bytes([-sum(records) % 256]), sender)
+            end_query(len(LEVELS), sender)
         elif data[:1] == b"R":
             if ignore_next.is_set():
                 ignore_next.clear()

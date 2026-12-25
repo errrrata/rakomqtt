@@ -4,10 +4,10 @@ configuration:
     description: IP address of the Rako bridge. Leave empty to search the network.
   default_travel_time:
     name: Starting travel time for blinds
-    description: Seconds from fully open to fully closed. Only used at first. To measure a blind, tap it in Home Assistant, then the three dots, then Device info, and press Measure.
+    description: Seconds from fully open to fully closed. Only used at first. To measure a blind, open Settings, Devices & services, Devices, then the room of the blind, and press Measure.
   blinds:
     name: Starting travel time per blind
-    description: Not needed any more. To measure a blind, tap it in Home Assistant, then the three dots, then Device info, and press Measure.
+    description: Not needed any more. To measure a blind, open Settings, Devices & services, Devices, then the room of the blind, and press Measure.
     fields:
       blind:
         name: Blind, as room/channel in Rako
