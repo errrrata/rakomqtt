@@ -1,6 +1,43 @@
 # Rako MQTT Bridge
 
-Control your Rako lights and blinds from Home Assistant: on your phone, by voice and in automations. Rooms appear by themselves, with their Rako names. Wall switches and the Rako app keep working, and Home Assistant shows what they change.
+Control your Rako lights and blinds from Home Assistant: on your phone, by voice and in automations. Your wall switches and the Rako app keep working.
+
+## Features
+
+**Sets itself up**
+- Finds your Rako bridge by itself. No address needed
+- Finds all your rooms, lights, switches and blinds, with their Rako names
+- Gets the MQTT login from Home Assistant by itself
+
+**Lights and rooms**
+- Turn lights and switches on and off, and dim lights
+- Every room is one device, with everything in it
+- Control a whole room at once
+
+**Blinds**
+- Open, close, stop, and set a position such as 50%
+- Measure each blind once, with a button. No stopwatch needed
+- Works with Google Home, including positions
+
+**Wall panels**
+- Changes made at a wall panel or in the Rako app show in Home Assistant right away
+- Use the buttons to start automations: single, double and triple presses, and holding raise or lower
+
+**Reliable**
+- Works inside your home network, without a Rako cloud account
+- Sends a command again if the Rako bridge does not answer
+- Reconnects by itself after a restart or a network problem
+
+**For technical users**
+- Set Rako scenes, or control Rako from other programs such as Node-RED, [over MQTT](https://github.com/errrrata/rakomqtt/blob/master/docs/mqtt.md)
+- Also runs [with Docker](https://github.com/errrrata/rakomqtt/blob/master/docs/docker.md), without the app
+
+### Good to know
+
+- Blind positions are estimated, because Rako does not report them.
+- Fans show as a simple on/off switch.
+- Tested with one Rako bridge, a WA-Bridge on firmware 2.5.0, on a 64-bit PC. The version for Raspberry Pi is untested.
+- See also the [known issues](https://github.com/errrrata/rakomqtt/blob/master/docs/known-issues.md).
 
 ## Install
 
@@ -13,20 +50,6 @@ You need a Rako bridge that is already set up, on the same network as Home Assis
 3. Follow the **[step-by-step guide](https://github.com/errrrata/rakomqtt/blob/master/DOCS.md)**. It is also in the **Documentation** tab of the app.
 
 If the button does not work, or your Home Assistant has no **Apps** in its settings, see [Installation](https://github.com/errrrata/rakomqtt/blob/master/docs/installation.md).
-
-## What works
-
-| Feature | Status |
-|---|---|
-| Lights: on, off, brightness | Works |
-| Switches: on, off | Works |
-| Updates from wall panels and the Rako app | Works |
-| Wall panel buttons in automations | Works |
-| Blinds: open, close, stop | Works |
-| Blinds: position | Estimated, after you [measure each blind once](https://github.com/errrrata/rakomqtt/blob/master/DOCS.md#set-up-your-blinds) |
-| Rako scenes | Works, for technical users: [over MQTT](https://github.com/errrrata/rakomqtt/blob/master/docs/mqtt.md) |
-
-Read [Known issues](https://github.com/errrrata/rakomqtt/blob/master/docs/known-issues.md) before relying on it. Tested with a WA-Bridge on firmware 2.5.0, and with the app on a Supervised installation.
 
 ## Other Rako bridges
 
