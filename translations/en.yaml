@@ -11,6 +11,9 @@ configuration:
   debug:
     name: Debug logging
     description: Log every message.
+  report:
+    name: Report for the developer
+    description: Log what is needed to support your Rako bridge, without names or passwords.
   mqtt_host:
     name: MQTT broker
     description: Leave empty to use Home Assistant's own broker.

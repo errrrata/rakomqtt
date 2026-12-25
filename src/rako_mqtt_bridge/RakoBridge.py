@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 import asyncio
 
+from rako_mqtt_bridge import report
 from rako_mqtt_bridge.model import mqtt_payload_schema
 from rako_mqtt_bridge.socket_utils import broadcast_discover, udp_query
 
@@ -129,14 +130,13 @@ class RakoStatusMessage:
 
         # Handle button press command (0x33)
         if command_byte == 0x33:
-            scene = data[-1] if data else 0
-            _LOGGER.debug(f"Button press detected - Scene: {scene}")
+            # Flags, level, and 1 for on or 0 for off
+            _, level, on = data
             return cls(
                 room_id=room_id,
                 channel_id=channel_id,
                 command=RakoCommandType.BUTTON_PRESS,
-                scene=scene,
-                brightness=cls._scene_brightness(scene)
+                brightness=level if on else 0
             )
 
         # Use the from_byte method which already handles special cases like 0xFF
@@ -544,6 +544,7 @@ class RakoBridge:
             _LOGGER.debug(f"Sending raw bytes: {command.hex(' ')}")
             async with self._udp_lock:
                 response = await udp_query(self.host, self.port, command, timeout=COMMAND_TIMEOUT)
+            report.sent(command, response)
             if response == b'AOK\r\n':
                 _LOGGER.debug("Command acknowledged")
                 return True
@@ -591,12 +592,12 @@ class RakoBridge:
     def create_payload(rako_status_message: RakoStatusMessage) -> Dict[str, Any]:
         """Create MQTT payload from status message"""
         match rako_status_message.command:
-            case RakoCommandType.SET_LEVEL | RakoCommandType.LEVEL_SET_LEGACY:
+            case RakoCommandType.SET_LEVEL | RakoCommandType.LEVEL_SET_LEGACY | RakoCommandType.BUTTON_PRESS:
                 return {
                     "state": 'ON' if rako_status_message.brightness else 'OFF',
                     "brightness": rako_status_message.brightness
                 }
-            case (RakoCommandType.SET_SCENE | RakoCommandType.BUTTON_PRESS
+            case (RakoCommandType.SET_SCENE
                   | RakoCommandType.SC1_LEGACY | RakoCommandType.SC2_LEGACY
                   | RakoCommandType.SC3_LEGACY | RakoCommandType.SC4_LEGACY):
                 return {

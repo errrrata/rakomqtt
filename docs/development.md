@@ -23,6 +23,7 @@ Home Assistant <-> MQTT broker <-> rakomqtt <-> Rako bridge <-> dimmers, blinds,
 | `rako_mqtt_bridge/buttons.py` | Wall panel presses as events |
 | `rako_mqtt_bridge/channel_manager.py` | State of lights and switches, and of whole rooms |
 | `rako_mqtt_bridge/model.py` | Validates command payloads |
+| `rako_mqtt_bridge/report.py` | Log lines for a [report](report.md) |
 | `rako_mqtt_bridge/config.py` | Environment and add-on settings |
 | `rako_mqtt_bridge/http_client.py` | Fetches `/rako.xml` |
 | `rako_mqtt_bridge/socket_utils.py` | UDP queries |

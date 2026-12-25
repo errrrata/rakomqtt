@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- New setting "Report for the developer", to help us support more Rako bridges. See https://github.com/errrrata/rakomqtt/blob/master/docs/report.md
+- Rako motion sensors are no longer taken for wall panel presses. Not tested with a real sensor.
+- Buttons that switch a room on or off now show the brightness that Rako reports.
+- The app is downloaded instead of built on your system.
+
 ## 0.4.0
 
 First published release.

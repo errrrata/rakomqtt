@@ -20,6 +20,8 @@ STOP: Final = 0x0F
 # Length byte of panel messages, seen on real panels
 PANEL_LENGTHS: Final[dict[int, int]] = {SCENE: 10, FADE: 9, BUTTON_PRESS: 8, STOP: 5}
 
+AUTOMATIC: Final = 0x08  # Flag of scenes set by a motion sensor, which repeats them
+
 CLICK_WINDOW: Final = 0.7  # Longest pause between clicks that belong together
 HOLD_SECONDS: Final = 0.6
 CLICKS: Final[tuple[str, ...]] = ("single", "double", "triple")
@@ -57,7 +59,7 @@ class ButtonWatcher:
         key = (message[2] << 8 | message[3], message[4])
         data = message[6:-1]
         match message[5]:
-            case 0x31:
+            case 0x31 if not data[0] & AUTOMATIC:
                 await self._click(key, f"scene_{data[1]}" if data[1] else "off")
             case 0x33:
                 await self._click(key, f"scene_{data[-1]}" if data[-1] else "off")

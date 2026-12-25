@@ -46,6 +46,7 @@ class BlindsConfig:
 class BridgeConfig:
     """Main bridge configuration."""
     debug: bool = False
+    report: bool = False  # Log what is needed to support other Rako bridges
     mqtt: MQTTConfig = field(default_factory=MQTTConfig)
     rako_data: RakoConfig = field(default_factory=RakoConfig)
     blinds: BlindsConfig = field(default_factory=BlindsConfig)
@@ -114,6 +115,7 @@ class ConfigManager:
 
             self._config = BridgeConfig(
                 debug=options.get('debug', False),
+                report=options.get('report', False),
                 mqtt=mqtt_config,
                 rako_data=RakoConfig(bridge_host=options.get('rako_bridge_host', '')),
                 blinds=BlindsConfig(
@@ -167,6 +169,7 @@ class ConfigManager:
             
             self._config = BridgeConfig(
                 debug=os.getenv('CONF_debug', 'false').lower() in ('true', '1', 'yes'),
+                report=os.getenv('CONF_report', 'false').lower() in ('true', '1', 'yes'),
                 mqtt=mqtt_config,
                 rako_data=rako_data,
                 blinds=BlindsConfig(**json.loads(os.getenv('CONF_blinds', '{}').replace('@json ', '')))

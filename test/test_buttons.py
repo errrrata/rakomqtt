@@ -14,6 +14,8 @@ from rako_mqtt_bridge.buttons import ButtonWatcher
      ["scene_3_single", "off_single"]),
     ([[83, 8, 0, 117, 0, 51, 128, 255, 1, 216]], ["scene_1_single"]),
     ([[83, 9, 0, 74, 2, 50, 129, 0, 0, 0, 1], [83, 5, 0, 74, 2, 15, 165]], ["lower_single"]),
+    # A motion sensor
+    ([[83, 10, 0, 73, 0, 49, 9, 1, 0, 0, 0, 124]], []),
     # Echoes of our own commands
     ([[83, 7, 0, 74, 1, 49, 1, 3, 128], [83, 6, 0, 74, 1, 1, 0, 180], [83, 6, 0, 74, 1, 15, 0, 166]], []),
 ])
