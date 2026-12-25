@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 from rako_mqtt_bridge import buttons, report
-from rako_mqtt_bridge.blinds import travel_time_topic
+from rako_mqtt_bridge.blinds import measurement_topic, travel_time_topic
 from rako_mqtt_bridge.const import __version__
 
 _LOGGER = logging.getLogger(__name__)
@@ -304,7 +304,6 @@ class RakoDiscovery:
         """Publish the settings of a blind, shown on its device page."""
         unique_id = f"rako_room_{room.id}_channel_{channel.id}"
         common = {
-            "entity_category": "config",
             "availability_topic": "rako/bridge/status",
             "qos": 1,
             "device": self._room_device(room)
@@ -320,12 +319,21 @@ class RakoDiscovery:
             "max": 600,
             "step": 0.1,
             "mode": "box",
+            "entity_category": "config",
             **common
         })
         await self.publish_config(f"homeassistant/button/{unique_id}_measure/config", {
-            "name": f"{channel.name} measure travel time",
+            # Not a config entity, because few people would find it there
+            "name": f"Measure {channel.name}",
             "unique_id": f"{unique_id}_measure",
             "command_topic": f"rako/room/{room.id}/channel/{channel.id}/measure",
+            "icon": "mdi:timer-outline",
+            **common
+        })
+        await self.publish_config(f"homeassistant/sensor/{unique_id}_measurement/config", {
+            "name": f"{channel.name} measurement",
+            "unique_id": f"{unique_id}_measurement",
+            "state_topic": measurement_topic(room.id, channel.id),
             "icon": "mdi:timer-outline",
             **common
         })

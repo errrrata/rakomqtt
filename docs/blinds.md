@@ -32,15 +32,17 @@ Rako never reports where a blind is. The position is calculated from how long th
 
 This is the number of seconds from fully open to fully closed. The same time is used in both directions. Until you set it, 30 seconds is assumed.
 
-In Home Assistant, open **Settings > Devices & services > MQTT**, then the device of the room with the blind. To measure:
+In Home Assistant, tap the blind, then the three dots, then **Device info**. To measure:
 
-1. Press the blind's **measure travel time** button. The blind opens.
+1. Press **Measure**, followed by the name of the blind. The blind opens.
 2. When it is fully open, press the button again. The blind starts to close. If you do not press, this happens by itself after a minute.
 3. Press the button once more at the moment the blind is fully closed. The time is saved.
 
-Moving the blind in any other way cancels the measurement, and so does waiting more than three minutes. The old time is then kept.
+The **measurement** of the blind on the same page says what to do next, and shows the result. Presses in the first 5 seconds of closing are ignored.
 
-You can also type the seconds into the blind's **travel time**. Changes work at once, without a restart, and are saved on the MQTT broker.
+Moving the blind in any other way cancels the measurement, and so does waiting more than three minutes. The old time is then kept. You can hide the button and the measurement in Home Assistant once you are done.
+
+You can also type the seconds into the **travel time** of the blind, under **Configuration** on that page. Changes work at once, without a restart, and are saved on the MQTT broker.
 
 With Docker you can set starting values in `CONF_blinds`, by `room/channel`. They are used only until a time has been saved on the broker, which happens at the first start:
 

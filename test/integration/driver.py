@@ -13,7 +13,8 @@ import paho.mqtt.client as mqtt
 
 UP, DOWN, STOP, SCENE, FADE, SET_LEVEL = 0x01, 0x02, 0x0F, 0x31, 0x32, 0x34
 LEFT, RIGHT, BOTH, PATIO = "cover/bay_left", "cover/bay_right", "cover/bay_bay_all", "light/patio_spikes"
-LEFT_TIME, RIGHT_TIME, MEASURE = "number/bay_left_travel_time", "number/bay_right_travel_time", "button/bay_left_measure_travel_time"
+LEFT_TIME, RIGHT_TIME, MEASURE = "number/bay_left_travel_time", "number/bay_right_travel_time", "button/bay_measure_left"
+MEASUREMENT = "sensor/bay_left_measurement"
 LAMP, SPOTS, STUDY = "light/study_lamp", "light/study_spots", "light/study_study_all"
 TRAVEL = 6.0  # Same as CONF_blinds in run.sh
 # Levels of scenes 1-17 for the lamp and the spots
@@ -289,12 +290,14 @@ expect_state("travel time can be set", RIGHT_TIME, "7.5")
 action("number.set_value", LEFT_TIME, value=20)
 expect_state("wrong travel time is accepted", LEFT_TIME, "20.0")
 action("button.press", MEASURE)
+expect_state("measuring says what to do", MEASUREMENT, "Opening. Press when fully open")
 check("measuring opens the blind", wait(lambda: motors[1].position() == 100, TRAVEL + 3), motors[1].position())
 action("button.press", MEASURE)
 check("then closes it", wait(lambda: motors[1].position() == 0, TRAVEL + 3), motors[1].position())
 action("button.press", MEASURE)
 check("and saves the time", wait(lambda: abs(float(state(LEFT_TIME) or 0) - TRAVEL) <= 0.7, 3), state(LEFT_TIME))
 expect_state("a measured blind shows closed", LEFT, "closed")
+check("the result is shown", (state(MEASUREMENT) or "").startswith("Saved: "), state(MEASUREMENT))
 measured = state(LEFT_TIME)
 action("cover.set_cover_position", LEFT, position=95)
 wait(lambda: 30 < motors[1].position() < 90, 8)

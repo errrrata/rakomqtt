@@ -3,7 +3,7 @@
 ## 0.5.0
 
 - The travel time of a blind is now set on its device page in Home Assistant, by name and without a restart. Times from the app settings are taken over.
-- New "measure travel time" button for each blind, so no stopwatch is needed. See https://github.com/errrrata/rakomqtt/blob/master/docs/blinds.md#travel-time
+- New **Measure** button for each blind, so no stopwatch is needed. See https://github.com/errrrata/rakomqtt/blob/master/docs/blinds.md#travel-time
 
 ## 0.4.1
 
