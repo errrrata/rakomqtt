@@ -31,9 +31,11 @@ Read [Known issues](docs/known-issues.md) before relying on it.
 git clone https://github.com/errrrata/rakomqtt.git
 cd rakomqtt
 cp .env.example .env      # then edit it
-docker compose up -d --build
+docker compose up -d
 docker compose logs -f
 ```
+
+To install it as a Home Assistant app instead, see [Installation](docs/installation.md#home-assistant-app).
 
 To add it to a compose file you already have, copy the snippet in [Installation](docs/installation.md#add-it-to-an-existing-compose-file).
 

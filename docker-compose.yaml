@@ -1,9 +1,7 @@
 services:
   rakomqtt:
-    image: rakomqtt
+    image: ghcr.io/errrrata/rakomqtt:latest
     container_name: rakomqtt
-    build:
-      context: .
     restart: unless-stopped
     # Needed to receive the Rako bridge's UDP broadcasts on port 9761
     network_mode: host

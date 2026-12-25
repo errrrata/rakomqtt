@@ -58,4 +58,4 @@ Real Rako hardware is **not** covered. After deploying, turn a light on from Hom
 
 ### Release
 
-Set `version` in `config.yaml`, then publish a GitHub release with the same number, such as `v0.4.0`. `.github/workflows/release.yml` builds the image and pushes it to `ghcr.io/errrrata/rakomqtt`. This has not been used yet.
+Set `version` in `config.yaml`, then publish a GitHub release with the same number, such as `v0.4.0`. `.github/workflows/release.yml` builds the image and pushes it to `ghcr.io/errrrata/rakomqtt`. Home Assistant offers the update to people who use the app as soon as the new `version` is on `master`, so publish the release right after.
