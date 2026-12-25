@@ -25,9 +25,21 @@ SCENE_CLOSE = 4
 MOTOR_TIMEOUT = 60.0
 # Longest time after its answer that Rako reports our own command
 REPORT_SECONDS = 1.0
+# Longest wait for the press that ends a measurement
+MEASURE_LIMIT = 180.0
+# No blind closes faster, so an earlier press is a double tap
+MEASURE_MINIMUM = 5.0
 
 Publish = Callable[[str, str], Awaitable[None]]
 Send = Callable[[RakoCommand], Awaitable[bool]]
+
+
+def travel_time_topic(room_id: int, channel_id: int) -> str:
+    return f"rako/room/{room_id}/channel/{channel_id}/travel_time"
+
+
+def measurement_topic(room_id: int, channel_id: int) -> str:
+    return f"rako/room/{room_id}/channel/{channel_id}/measurement"
 
 
 @dataclass
@@ -47,6 +59,7 @@ class Blind:
     updates: Optional[asyncio.Task[None]] = None
     move: Optional[asyncio.Task[bool] | asyncio.Task[None]] = None
     move_direction: int = 0  # What the move above last asked for
+    measure_press: Optional[asyncio.Event] = None  # Set by the measure button, None if not measuring
 
     def current(self) -> Optional[float]:
         if self.position is None:
@@ -92,7 +105,9 @@ class BlindController:
         return bool(self._targets(room_id, channel_id))
 
     def topics(self) -> list[str]:
-        return [self._topic(room_id, channel_id) for room_id, blinds in self._rooms.items() for channel_id in blinds]
+        """Where the broker keeps what an earlier run saved."""
+        channels = [(room_id, channel_id) for room_id, blinds in self._rooms.items() for channel_id in blinds]
+        return [topic(*channel) for channel in channels for topic in (self._topic, travel_time_topic)]
 
     def _targets(self, room_id: int, channel_id: int) -> list[Blind]:
         """The blinds a message is about. Channel 0 is the whole room."""
@@ -114,6 +129,79 @@ class BlindController:
             if blind.position is None and not blind.direction and isinstance(position, int):
                 blind.position = position
                 await self._report(blind)
+
+    async def publish_travel_times(self) -> None:
+        for blinds in self._rooms.values():
+            for blind in blinds.values():
+                await self._publish_travel_time(blind)
+                if not blind.measure_press:
+                    await self._publish_measurement(blind, "Ready")
+
+    async def set_travel_time(self, room_id: int, channel_id: int, seconds: float) -> None:
+        for blind in self._targets(room_id, channel_id):
+            if blind.direction:
+                blind.position = blind.current()
+                blind.moving_since = time.monotonic()
+            blind.travel_time = seconds
+            await self._publish_travel_time(blind)
+
+    async def _publish_travel_time(self, blind: Blind) -> None:
+        await self._publish(travel_time_topic(blind.room_id, blind.channel_id), str(blind.travel_time))
+
+    async def measure(self, room_id: int, channel_id: int) -> None:
+        """Start a measurement, or tell the running one that the blind has reached the end."""
+        for blind in self._targets(room_id, channel_id):
+            if blind.measure_press:
+                blind.measure_press.set()
+                continue
+            self._cancel_move(blind)
+            await self._show_starting(blind, UP)
+            blind.measure_press = asyncio.Event()
+            blind.move = asyncio.create_task(self._measure(blind, blind.measure_press))
+
+    async def _measure(self, blind: Blind, press: asyncio.Event) -> None:
+        result = "Cancelled"
+        try:
+            result = await self._time_full_run(blind, press)
+        finally:
+            await self._publish_measurement(blind, result)
+            if blind.measure_press is press:
+                blind.measure_press = None
+
+    async def _time_full_run(self, blind: Blind, press: asyncio.Event) -> str:
+        await self._publish_measurement(blind, "Opening. Press when fully open")
+        if not await self._send_fade(blind.room_id, blind.channel_id, UP):
+            return "Failed, no answer from Rako"
+        press.clear()  # From a double tap
+        # A blind stops by itself within the timeout, so a press only saves time
+        await self._pressed(press, MOTOR_TIMEOUT)
+        await self._set_direction(blind, 0)
+        blind.position = 100.0
+        await self._publish_measurement(blind, "Closing. Press when fully closed")
+        if not await self._send_fade(blind.room_id, blind.channel_id, DOWN):
+            return "Failed, no answer from Rako"
+        since = blind.moving_since
+        while await self._pressed(press, MEASURE_LIMIT):
+            seconds = round(time.monotonic() - since, 1)
+            if seconds >= MEASURE_MINIMUM:
+                blind.travel_time = seconds
+                await self._set_direction(blind, 0)
+                await self._publish_travel_time(blind)
+                _LOGGER.info(f"Blind {blind.room_id}/{blind.channel_id} takes {seconds} s")
+                return f"Saved: {seconds} s"
+        return "Cancelled"
+
+    async def _publish_measurement(self, blind: Blind, text: str) -> None:
+        await self._publish(measurement_topic(blind.room_id, blind.channel_id), text)
+
+    @staticmethod
+    async def _pressed(press: asyncio.Event, seconds: float) -> bool:
+        try:
+            await asyncio.wait_for(press.wait(), seconds)
+        except asyncio.TimeoutError:
+            return False
+        press.clear()
+        return True
 
     async def finish(self) -> None:
         """Stop blinds on their way to a position, as nothing else will after we exit."""
@@ -255,6 +343,7 @@ class BlindController:
     @staticmethod
     def _cancel_move(blind: Blind) -> None:
         blind.starting = 0
+        blind.measure_press = None
         if blind.move:
             blind.move.cancel()
             blind.move = None

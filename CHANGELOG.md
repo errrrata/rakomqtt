@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- The travel time of a blind is now set on its device page in Home Assistant, by name and without a restart. Times from the app settings are taken over.
+- New **Measure** button for each blind, so no stopwatch is needed. See https://github.com/errrrata/rakomqtt/blob/master/docs/blinds.md#travel-time
+- New step-by-step guide, in the **Documentation** tab of the app.
+- Fixed: a command sent just after the regular level query could be taken for refused, although Rako carried it out.
+
 ## 0.4.1
 
 - New setting "Report for the developer", to help us support more Rako bridges. See https://github.com/errrrata/rakomqtt/blob/master/docs/report.md

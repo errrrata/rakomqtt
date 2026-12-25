@@ -1,19 +1,24 @@
 configuration:
   rako_bridge_host:
     name: Rako bridge address
-    description: IP address of the Rako bridge. Leave empty to search the network.
+    description: Leave empty, and the app finds your Rako bridge by itself. Otherwise its address, such as 192.168.1.20.
   default_travel_time:
-    name: Blind travel time
-    description: Seconds from fully open to fully closed, for blinds not listed below.
+    name: Starting travel time for blinds
+    description: Seconds from fully open to fully closed. Only used at first. To measure a blind, open Settings, Devices & services, Devices, then the room of the blind, and press Measure.
   blinds:
-    name: Travel time per blind
-    description: "Blind as room/channel, for example 74/1, and its travel time in seconds."
+    name: Starting travel time per blind
+    description: Not needed any more. To measure a blind, open Settings, Devices & services, Devices, then the room of the blind, and press Measure.
+    fields:
+      blind:
+        name: Blind, as room/channel in Rako
+      seconds:
+        name: Seconds from open to closed
   debug:
     name: Debug logging
-    description: Log every message.
+    description: For developers. Fills the log quickly, so leave it off.
   report:
     name: Report for the developer
-    description: Log what is needed to support your Rako bridge, without names or passwords.
+    description: If something does not work, turn this on and send us the log. It contains no names or passwords.
   mqtt_host:
     name: MQTT broker
     description: Leave empty to use Home Assistant's own broker.

@@ -1,10 +1,12 @@
 # Documentation
 
 **Using it**
-- [Installation and configuration](installation.md): compose snippet, settings, updating, rolling back
+- [Step-by-step guide](../DOCS.md): for everyone, also shown in the app
+- [Installation](installation.md): which way to install
+- [Install with Docker](docker.md): compose snippet, settings, updating, rolling back
 - [Home Assistant](home-assistant.md): entities, automations, removing old devices
 - [Blinds and curtains](blinds.md): what works and why stop is awkward
-- [Troubleshooting](troubleshooting.md): symptoms and checks
+- [Troubleshooting](troubleshooting.md): logs and commands
 - [Known issues](known-issues.md): confirmed bugs, most serious first
 
 **Working on it**

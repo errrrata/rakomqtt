@@ -105,6 +105,10 @@ The reply is `0x58` once, then one 21-byte record per channel, then a checksum:
 
 *Observed:* 60 channels gave 1262 bytes, which is 1 + 60 x 21 + 1.
 
+## End of a cache reply
+
+*Observed December 2026, not in Rako's document:* after the caches, the bridge sends `58 FF`, the number of entries in two bytes, and a checksum. For example `58 FF 00 49 B8` after 60 channels and 13 rooms. `0x51 0x21` gives three messages: levels, scenes and this one. A program that stops listening before it arrives gets it as the answer to its next message, in place of `AOK`.
+
 ## HTTP
 
 | Address | Purpose |

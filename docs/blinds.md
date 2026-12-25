@@ -19,13 +19,7 @@ This applies to rooms whose type in Rasoft is Blinds or Curtain. Channels set to
 
 ## Position is an estimate
 
-Rako never reports where a blind is. The position is calculated from how long the blind has been moving, so set the travel time of each blind:
-
-```yaml
-- CONF_blinds=@json {"default_travel_time":30,"travel_times":{"74/1":23.15,"74/2":23.15}}
-```
-
-The key is `room/channel`, the value is seconds from fully open to fully closed. To measure it, time a full run from one end to the other. The same time is used in both directions.
+Rako never reports where a blind is. The position is calculated from how long the blind has been moving, so each blind needs its [travel time](#travel-time).
 
 - 0 is closed and 100 is open.
 - The position is unknown until the blind first runs all the way to one end. Setting a position before that makes it run to the nearest end first.
@@ -33,6 +27,30 @@ The key is `room/channel`, the value is seconds from fully open to fully closed.
 - Every full run corrects the estimate. Many short moves in a row make it drift.
 - It is saved on the MQTT broker and survives a restart. If this program is restarted while moving a blind to a position, it stops the blind where it is. A blind moved while this program is stopped, or while it is restarting, is not noticed.
 - Moves from wall panels and the Rako app are followed too, including scenes 2 (open), 3 (stop) and 4 (close). Scenes 2 and 4 come from Rako's documents and are not tested here.
+
+### Travel time
+
+This is the number of seconds from fully open to fully closed. The same time is used in both directions. Until you set it, 30 seconds is assumed.
+
+To measure:
+
+1. In Home Assistant, open **Settings**, then **Devices & services**, then the **Devices** tab.
+2. Search for the name of the room as set in Rako, and open it.
+3. Press **Measure**, followed by the name of the blind. The blind opens.
+4. When it is fully open, press the button again. The blind starts to close. If you do not press, this happens by itself after a minute.
+5. Press the button once more at the moment the blind is fully closed. The time is saved.
+
+The **measurement** of the blind on the same page says what to do next, and shows the result. Presses in the first 5 seconds of closing are ignored.
+
+Moving the blind in any other way cancels the measurement, and so does waiting more than three minutes. The old time is then kept. You can hide the button and the measurement in Home Assistant once you are done.
+
+You can also type the seconds into the **travel time** of the blind, under **Configuration** on that page. Changes work at once, without a restart, and are saved on the MQTT broker.
+
+With Docker you can set starting values in `CONF_blinds`, by `room/channel`. They are used only until a time has been saved on the broker, which happens at the first start:
+
+```yaml
+- CONF_blinds=@json {"default_travel_time":30,"travel_times":{"5/1":23.2,"5/2":21}}
+```
 
 A room is closed only when all its blinds are. Its position is their average.
 

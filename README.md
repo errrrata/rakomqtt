@@ -1,8 +1,18 @@
 # Rako MQTT Bridge
 
-Connects a Rako lighting bridge to Home Assistant over MQTT. Rooms and channels appear in Home Assistant automatically, and changes made at wall panels or in the Rako app are reported back.
+Control your Rako lights and blinds from Home Assistant: on your phone, by voice and in automations. Rooms appear by themselves, with their Rako names. Wall switches and the Rako app keep working, and Home Assistant shows what they change.
 
-It runs as a Home Assistant app, or as a single Docker container next to your MQTT broker.
+## Install
+
+You need a Rako bridge that is already set up, on the same network as Home Assistant.
+
+[![Add this app repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Ferrrrata%2Frakomqtt)
+
+1. Select the button above and add the repository.
+2. In the app store, search for **Rako MQTT Bridge** and install it.
+3. Follow the **[step-by-step guide](https://github.com/errrrata/rakomqtt/blob/master/DOCS.md)**. It is also in the **Documentation** tab of the app.
+
+If the button does not work, or your Home Assistant has no **Apps** in its settings, see [Installation](https://github.com/errrrata/rakomqtt/blob/master/docs/installation.md).
 
 ## What works
 
@@ -11,60 +21,36 @@ It runs as a Home Assistant app, or as a single Docker container next to your MQ
 | Lights: on, off, brightness | Works |
 | Switches: on, off | Works |
 | Updates from wall panels and the Rako app | Works |
+| Wall panel buttons in automations | Works |
 | Blinds: open, close, stop | Works |
-| Blinds: position | Estimated from travel time, see [Blinds](docs/blinds.md) |
-| Rako scenes over MQTT | Works |
-| Reconnecting after an MQTT broker restart | Works |
-| Home Assistant app (add-on) | Works, tested on a Supervised installation |
+| Blinds: position | Estimated, after you [measure each blind once](https://github.com/errrrata/rakomqtt/blob/master/DOCS.md#set-up-your-blinds) |
+| Rako scenes | Works, for technical users: [over MQTT](https://github.com/errrrata/rakomqtt/blob/master/docs/mqtt.md) |
 
-Read [Known issues](docs/known-issues.md) before relying on it.
-
-## Requirements
-
-- A Rako bridge with its configuration uploaded from Rasoft. Tested with a WA-Bridge on firmware 2.5.0.
-- An MQTT broker, and the Home Assistant MQTT integration connected to it.
-- Home Assistant OS or Supervised for the app, or Docker with Compose. Either must be on the same network as the Rako bridge.
-
-## Install as a Home Assistant app
-
-[![Add this app repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Ferrrrata%2Frakomqtt)
-
-1. Click the button and add the repository.
-2. In the app store, install **Rako MQTT Bridge**.
-3. Set the address of your Rako bridge under **Configuration**, then start the app.
-
-Details are in [Installation](docs/installation.md#home-assistant-app).
-
-## Install with Docker
-
-```bash
-git clone https://github.com/errrrata/rakomqtt.git
-cd rakomqtt
-cp .env.example .env      # then edit it
-docker compose up -d
-docker compose logs -f
-```
-
-To add it to a compose file you already have, copy the snippet in [Installation](docs/installation.md#add-it-to-an-existing-compose-file).
+Read [Known issues](https://github.com/errrrata/rakomqtt/blob/master/docs/known-issues.md) before relying on it. Tested with a WA-Bridge on firmware 2.5.0, and with the app on a Supervised installation.
 
 ## Other Rako bridges
 
-Tested only with a WA-Bridge. If you have another one, or something Rako that does not work, please [send a report](docs/report.md). It takes a few minutes.
+If you have another bridge, or something Rako that does not work, please [send a report](https://github.com/errrrata/rakomqtt/blob/master/docs/report.md). It takes a few minutes.
 
 ## Documentation
 
-- [Installation and configuration](docs/installation.md)
-- [Using it with Home Assistant](docs/home-assistant.md)
-- [Blinds and curtains](docs/blinds.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [Known issues](docs/known-issues.md)
-- [MQTT topics and payloads](docs/mqtt.md)
-- [Rako protocol](docs/protocol.md)
-- [Architecture and development](docs/development.md)
-- [Official Rako documents](docs/vendor/README.md)
+- **[Step-by-step guide](https://github.com/errrrata/rakomqtt/blob/master/DOCS.md)**: set up, blinds, and what to do if something is wrong
+- [Using it with Home Assistant](https://github.com/errrrata/rakomqtt/blob/master/docs/home-assistant.md): automations, wall panel buttons, Google Home
+- [Send a report](https://github.com/errrrata/rakomqtt/blob/master/docs/report.md)
+
+For technical users and developers:
+
+- [Install with Docker](https://github.com/errrrata/rakomqtt/blob/master/docs/docker.md)
+- [Blinds in detail](https://github.com/errrrata/rakomqtt/blob/master/docs/blinds.md)
+- [Troubleshooting with logs and commands](https://github.com/errrrata/rakomqtt/blob/master/docs/troubleshooting.md)
+- [Known issues](https://github.com/errrrata/rakomqtt/blob/master/docs/known-issues.md)
+- [MQTT topics and payloads](https://github.com/errrrata/rakomqtt/blob/master/docs/mqtt.md)
+- [Rako protocol](https://github.com/errrrata/rakomqtt/blob/master/docs/protocol.md)
+- [Architecture and development](https://github.com/errrrata/rakomqtt/blob/master/docs/development.md)
+- [Official Rako documents](https://github.com/errrrata/rakomqtt/blob/master/docs/vendor/README.md)
 
 ## License and credits
 
-[MIT](LICENSE). This project started as a fork of [marengaz/rakomqtt](https://github.com/marengaz/rakomqtt) by Ben Marengo and has since been rewritten. A small part of the original message decoding remains.
+[MIT](https://github.com/errrrata/rakomqtt/blob/master/LICENSE). This project started as a fork of [marengaz/rakomqtt](https://github.com/marengaz/rakomqtt) by Ben Marengo and has since been rewritten. A small part of the original message decoding remains.
 
 This is an unofficial project, not affiliated with or endorsed by Rako Controls.
