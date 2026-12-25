@@ -49,6 +49,8 @@ To add it to a compose file you already have, copy the snippet in [Installation]
 - [Architecture and development](docs/development.md)
 - [Official Rako documents](docs/vendor/README.md)
 
-## Credits
+## License and credits
 
-Derived from [marengaz/rakomqtt](https://github.com/marengaz/rakomqtt). Not affiliated with Rako Controls.
+[MIT](LICENSE). This project started as a fork of [marengaz/rakomqtt](https://github.com/marengaz/rakomqtt) by Ben Marengo and has since been rewritten. A small part of the original message decoding remains.
+
+This is an unofficial project, not affiliated with or endorsed by Rako Controls.
