@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from rako_mqtt_bridge import blinds as blinds_module
 from rako_mqtt_bridge.blinds import BlindController
 from rako_mqtt_bridge.RakoBridge import RakoCommand, RakoCommandType
 
@@ -55,3 +56,38 @@ def test_repeated_press_while_starting() -> None:
 
     asyncio.run(run())
     assert sent == [3, RakoCommandType.FADE_DOWN, RakoCommandType.STOP]
+
+
+def test_measure_travel_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(blinds_module, "MOTOR_TIMEOUT", 0.1)
+    published: dict[str, str] = {}
+    sent: list[RakoCommandType | int | None] = []
+
+    async def publish(topic: str, payload: str) -> None:
+        published[topic] = payload
+
+    async def send(command: RakoCommand) -> bool:
+        sent.append(command.command or command.scene)
+        return True
+
+    async def run() -> None:
+        blinds = BlindController(publish, send, {}, 30)
+        blinds.add(7, 1)
+        await blinds.measure(7, 1)
+        await asyncio.sleep(1.3)  # Opens for 0.1 s, then closes
+        await blinds.measure(7, 1)
+        await asyncio.sleep(0.05)
+        assert published["rako/room/7/channel/1/travel_time"] == "1.2"
+        assert json.loads(published["rako/room/7/channel/1/state"]) == {"cover": "closed", "position": 0}
+
+        # Moving the blind in another way ends a measurement
+        await blinds.measure(7, 1)
+        await asyncio.sleep(0.02)
+        await blinds.stop(7, 1)
+        await asyncio.sleep(0.2)
+        assert sent[-1] == 3
+        assert published["rako/room/7/channel/1/travel_time"] == "1.2"
+
+    asyncio.run(run())
+    assert sent[:6] == [3, RakoCommandType.FADE_UP, RakoCommandType.STOP, 3, RakoCommandType.FADE_DOWN,
+                        RakoCommandType.STOP]

@@ -159,6 +159,8 @@ class RakoMQTTBridge:
         ("rako/room/+/channel/+/set", 1),
         ("rako/room/+/channel/+/command", 1),
         ("rako/room/+/channel/+/position", 1),
+        ("rako/room/+/channel/+/travel_time/set", 1),
+        ("rako/room/+/channel/+/measure", 1),
     ]
 
     def __init__(
@@ -230,6 +232,15 @@ class RakoMQTTBridge:
             if message.retain:
                 await self.blinds.restore(room_id, channel_id, json.loads(text))
             self.mqtt_client.client.unsubscribe(message.topic)
+        elif kind == "travel_time":
+            # Saved by an earlier run, or set in Home Assistant since
+            if message.retain:
+                await self.blinds.set_travel_time(room_id, channel_id, float(text))
+            self.mqtt_client.client.unsubscribe(message.topic)
+        elif kind == "travel_time/set":
+            await self.blinds.set_travel_time(room_id, channel_id, float(text))
+        elif kind == "measure":
+            await self.blinds.measure(room_id, channel_id)
         elif kind == "position":
             await self.blinds.set_position(room_id, channel_id, int(text))
         elif text == "OPEN":
@@ -240,6 +251,11 @@ class RakoMQTTBridge:
             await self.blinds.stop(room_id, channel_id)
         else:
             _LOGGER.warning(f"Unknown blind command on {message.topic}: {text}")
+
+    async def _publish_travel_times(self) -> None:
+        """Show the configured travel times, after the saved ones have arrived."""
+        await asyncio.sleep(3)
+        await self.blinds.publish_travel_times()
 
     async def monitor_level_cache(self) -> None:
         """Publish the stored level of each scene when it changes."""
@@ -349,6 +365,7 @@ class RakoMQTTBridge:
         for topic in self.blinds.topics():
             self.mqtt_client.client.subscribe(topic, 1)
         self.mqtt_client.client.subscribe(SCENES_TOPIC, 1)
+        travel_times = asyncio.create_task(self._publish_travel_times())  # Kept, or it could be collected
 
         while True:
             _LOGGER.debug("Waiting for MQTT message...")
@@ -370,7 +387,8 @@ class RakoMQTTBridge:
                     self.mqtt_client.client.unsubscribe(SCENES_TOPIC)
                     continue
 
-                match = re.fullmatch(r"rako/room/(\d+)/channel/(\d+)/(command|position|state)", message.topic)
+                match = re.fullmatch(r"rako/room/(\d+)/channel/(\d+)/(command|position|state|travel_time|travel_time/set|measure)",
+                                     message.topic)
                 if match and self.blinds.has(int(match[1]), int(match[2])):
                     await self._handle_blind_message(int(match[1]), int(match[2]), match[3], message)
                     continue

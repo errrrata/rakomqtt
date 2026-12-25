@@ -51,7 +51,7 @@ Notes:
 |---|---|---|
 | `CONF_mqtt` | yes | `@json` object with `broker`, `port`, `username`, `password` |
 | `CONF_rakoData` | yes | `@json` object with `bridge_host`, the Rako bridge's IP address or name |
-| `CONF_blinds` | for blinds | `@json` object with `default_travel_time` (30 if absent) and `travel_times`. See [Blinds](blinds.md#position-is-an-estimate) |
+| `CONF_blinds` | no | `@json` object with `default_travel_time` (30 if absent) and `travel_times`. Starting values only, see [Travel time](blinds.md#travel-time) |
 | `CONF_debug` | no | `true` logs every message, with room names. This is very noisy |
 | `CONF_report` | no | `true` logs what is needed for a [report](report.md) |
 
@@ -88,7 +88,8 @@ For Home Assistant OS or Supervised. Do not run it next to the Docker version: b
 
 1. Add this repository under **Settings > Apps > App store > Repositories** (called *Add-ons* before 2026).
 2. Install **Rako MQTT Bridge**.
-3. Set the Rako bridge address and the travel time of each blind, then start it.
+3. Set the Rako bridge address, then start it.
+4. If you have blinds, [measure their travel time](blinds.md#travel-time).
 
 It uses Home Assistant's own MQTT broker unless `mqtt_host` is set.
 

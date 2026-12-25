@@ -9,6 +9,8 @@
 | `rako/room/R/channel/C/set` | JSON, below |
 | `rako/room/R/channel/C/command` | `OPEN`, `CLOSE` or `STOP` |
 | `rako/room/R/channel/C/position` | 0-100, blinds only |
+| `rako/room/R/channel/C/travel_time/set` | Seconds from open to closed, blinds only. The current value is on `.../travel_time`, retained |
+| `rako/room/R/channel/C/measure` | Anything. Starts or continues [measuring the travel time](blinds.md#travel-time), blinds only |
 
 Fields for `/set`:
 

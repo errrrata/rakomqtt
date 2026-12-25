@@ -13,6 +13,7 @@ import paho.mqtt.client as mqtt
 
 UP, DOWN, STOP, SCENE, FADE, SET_LEVEL = 0x01, 0x02, 0x0F, 0x31, 0x32, 0x34
 LEFT, RIGHT, BOTH, PATIO = "cover/bay_left", "cover/bay_right", "cover/bay_bay_all", "light/patio_spikes"
+LEFT_TIME, RIGHT_TIME, MEASURE = "number/bay_left_travel_time", "number/bay_right_travel_time", "button/bay_left_measure_travel_time"
 LAMP, SPOTS, STUDY = "light/study_lamp", "light/study_spots", "light/study_study_all"
 TRAVEL = 6.0  # Same as CONF_blinds in run.sh
 # Levels of scenes 1-17 for the lamp and the spots
@@ -132,7 +133,7 @@ def expect_commands(name: str, wanted: list[tuple[int, int, int]]) -> None:
     check(name, seen == wanted, seen)
 
 
-def action(name: str, entity: str, **data: int) -> None:
+def action(name: str, entity: str, **data: float) -> None:
     client.publish("test/action", json.dumps({"action": name, "entity_id": entity.replace("/", "."), "data": data}), qos=1)
 
 
@@ -282,8 +283,19 @@ expect_state("and shows off", PATIO, "off")
 status(9, 0, 0x33, 128, 255, 1)
 expect_state("a wall panel scene shows it on", PATIO, "on")
 
-action("cover.close_cover", LEFT)
-time.sleep(TRAVEL + 2)
+expect_state("configured travel time is shown", RIGHT_TIME, "6")
+action("number.set_value", RIGHT_TIME, value=7.5)
+expect_state("travel time can be set", RIGHT_TIME, "7.5")
+action("number.set_value", LEFT_TIME, value=20)
+expect_state("wrong travel time is accepted", LEFT_TIME, "20.0")
+action("button.press", MEASURE)
+check("measuring opens the blind", wait(lambda: motors[1].position() == 100, TRAVEL + 3), motors[1].position())
+action("button.press", MEASURE)
+check("then closes it", wait(lambda: motors[1].position() == 0, TRAVEL + 3), motors[1].position())
+action("button.press", MEASURE)
+check("and saves the time", wait(lambda: abs(float(state(LEFT_TIME) or 0) - TRAVEL) <= 0.7, 3), state(LEFT_TIME))
+expect_state("a measured blind shows closed", LEFT, "closed")
+measured = state(LEFT_TIME)
 action("cover.set_cover_position", LEFT, position=95)
 wait(lambda: 30 < motors[1].position() < 90, 8)
 status(5, 0, SCENE, 1, 0)
@@ -297,6 +309,9 @@ time.sleep(1)
 before = motors[1].position()
 check("a restart does not leave a blind running", motors[1].direction == 0 and 12 < before < 92, before)
 expect_position("and its position is kept", LEFT, before)
+time.sleep(3)
+check("travel times survive a restart", (state(LEFT_TIME), state(RIGHT_TIME)) == (measured, "7.5"),
+      (state(LEFT_TIME), state(RIGHT_TIME)))
 forget_commands()
 action("cover.set_cover_position", LEFT, position=10)
 expect_commands("position survives a restart", [(7, 1, SCENE), (7, 1, DOWN), (7, 1, STOP), (7, 1, SCENE)])

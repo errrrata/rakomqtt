@@ -3,11 +3,16 @@ configuration:
     name: Rako bridge address
     description: IP address of the Rako bridge. Leave empty to search the network.
   default_travel_time:
-    name: Blind travel time
-    description: Seconds from fully open to fully closed, for blinds not listed below.
+    name: Starting travel time for blinds
+    description: Seconds from fully open to fully closed. Better set or measured for each blind on its device page in Home Assistant, which then replaces this.
   blinds:
-    name: Travel time per blind
-    description: "Blind as room/channel, for example 74/1, and its travel time in seconds."
+    name: Starting travel time per blind
+    description: Not needed any more. Set the travel time on the device page of the blind.
+    fields:
+      blind:
+        name: Blind, as room/channel in Rako
+      seconds:
+        name: Seconds from open to closed
   debug:
     name: Debug logging
     description: Log every message.
