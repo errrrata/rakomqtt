@@ -4,22 +4,22 @@
 
 ```bash
 cp .env.example .env      # set MQTT_HOST, MQTT_USER, MQTT_PASSWORD, RAKO_BRIDGE_HOST
-docker compose up -d --build
+docker compose up -d
 ```
+
+This downloads the published image, for 64-bit PCs and 64-bit ARM such as a Raspberry Pi. The ARM image is untested. To build it yourself, see [Development](development.md).
 
 Compose refuses to start if `MQTT_HOST` or `RAKO_BRIDGE_HOST` is missing.
 
 ## Add it to an existing compose file
 
-Set `context` to where you cloned this repository, and put the variables in the `.env` file next to your compose file.
+Put the variables in the `.env` file next to your compose file.
 
 ```yaml
 services:
   rakomqtt:
-    image: rakomqtt
+    image: ghcr.io/errrrata/rakomqtt:latest
     container_name: rakomqtt
-    build:
-      context: ./rakomqtt
     restart: unless-stopped
     network_mode: host
     cpus: 1
@@ -70,23 +70,18 @@ Expect a connection line, the number of rooms found, and `Discovery configuratio
 
 ## Update and roll back
 
-Rebuilding replaces the `rakomqtt:latest` image, so keep the old one first:
-
 ```bash
-docker image tag rakomqtt:latest rakomqtt:previous
-docker compose up -d --build rakomqtt
+docker compose pull rakomqtt
+docker compose up -d rakomqtt
 ```
 
-To roll back:
+To roll back, replace `latest` in the compose file with the version you want, such as `0.4.0`, and run `docker compose up -d rakomqtt`.
 
-```bash
-docker image tag rakomqtt:previous rakomqtt:latest
-docker compose up -d --no-build rakomqtt
-```
+If you build the image yourself, rebuilding replaces the old one. Keep it first, with `docker image tag rakomqtt:latest rakomqtt:previous`.
 
 After changing rooms or channels in Rasoft, upload to the Rako bridge and restart the container. Configuration is only read at startup.
 
-## Home Assistant add-on
+## Home Assistant app
 
 For Home Assistant OS or Supervised. Do not run it next to the Docker version: both would answer every command.
 
@@ -95,4 +90,6 @@ For Home Assistant OS or Supervised. Do not run it next to the Docker version: b
 3. Set the Rako bridge address and the travel time of each blind, then start it.
 
 It uses Home Assistant's own MQTT broker unless `mqtt_host` is set.
+
+New versions appear under **Settings > Updates**. To look for one right away, open the app store, then the three dots, then **Check for updates**. Your settings are kept.
 
