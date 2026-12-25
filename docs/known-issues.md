@@ -23,7 +23,3 @@ Holding a fade button reports only the direction, so a light shows 100% after fa
 ## Minor
 
 - Versions before December 2026 published to channels that do not exist, and those retained topics stay on the broker. They are harmless.
-
-## Add-on
-
-Tested with a stand-in for the Supervisor, and checked against the Supervisor's own rules. Not yet installed on a real Home Assistant.
