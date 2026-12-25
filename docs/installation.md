@@ -86,7 +86,7 @@ After changing rooms or channels in Rasoft, upload to the Rako bridge and restar
 For Home Assistant OS or Supervised. Do not run it next to the Docker version: both would answer every command.
 
 1. Add this repository under **Settings > Apps > App store > Repositories** (called *Add-ons* before 2026).
-2. Install **Rako MQTT Bridge**. Home Assistant builds the image itself, which takes a few minutes.
+2. Install **Rako MQTT Bridge**.
 3. Set the Rako bridge address and the travel time of each blind, then start it.
 
 It uses Home Assistant's own MQTT broker unless `mqtt_host` is set.
